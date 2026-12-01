@@ -27,7 +27,7 @@ Add `circuitry_devtools_extension` to your project's `dev_dependencies`:
 
 ```yaml
 dev_dependencies:
-  circuitry_devtools_extension: ^0.2.0
+  circuitry_devtools_extension: ^0.5.1
 ```
 
 ---
@@ -98,7 +98,7 @@ To recompile the pre-built web extension assets into `extension/devtools/build`:
 
 ```bash
 cd packages/circuitry_devtools_extension
-dart run devtools_extensions build_and_copy --source=. --dest=.
+dart run devtools_extensions build_and_copy --source=. --dest=extension/devtools
 ```
 
 ---

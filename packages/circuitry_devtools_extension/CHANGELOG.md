@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+### Bug Fixes
+- **Live VM Service Connection**: Fixed `CircuitryDevToolsApp` falling back to `MockCircuitryServiceClient` on initial build before `serviceManager.connectedState` became active. Now listens to `serviceManager.connectedState` and switches to `VmCircuitryServiceClient` upon connection, and recreates the controller if the client changes on reconnect.
+- **Isolate-Scoped Extension Calls**: Updated `VmCircuitryServiceClient` to resolve and pass the target `isolateId` to `ext.circuitry.getCircuits`, `ext.circuitry.getCircuitGraph`, and `ext.circuitry.forceResolveWire` so registered circuits are discovered properly.
+
 ## 0.5.0
 
 ### Performance
