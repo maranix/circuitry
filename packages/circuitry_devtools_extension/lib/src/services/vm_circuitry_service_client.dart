@@ -18,14 +18,26 @@ CircuitSummary? _parseCircuitSummary(Object? item) => switch (item) {
 };
 
 /// Real VM Service-backed implementation of [CircuitryServiceClient].
-final class VmCircuitryServiceClient(final VmService _vmService)
-    implements CircuitryServiceClient {
+final class VmCircuitryServiceClient(
+  final VmService _vmService, {
+  final Future<String?> Function()? resolveIsolateId,
+}) implements CircuitryServiceClient {
   this : _eventController = .broadcast() {
     _initSubscription();
   }
 
   final StreamController<Map<String, Object?>> _eventController;
   StreamSubscription<Event>? _eventSubscription;
+
+  Future<String?> _getIsolateId() async {
+    final resolve = resolveIsolateId;
+    if (resolve != null) {
+      final id = await resolve();
+      if (id != null) return id;
+    }
+    final vm = await _vmService.getVM();
+    return vm.isolates?.firstOrNull?.id;
+  }
 
   void _initSubscription() {
     try {
@@ -51,8 +63,10 @@ final class VmCircuitryServiceClient(final VmService _vmService)
 
   @override
   Future<List<CircuitSummary>> getCircuits() async {
+    final isolateId = await _getIsolateId();
     final response = await _vmService.callServiceExtension(
       'ext.circuitry.getCircuits',
+      isolateId: isolateId,
     );
     if (response.json case {'circuits': final List<Object?> list}) {
       return list
@@ -65,8 +79,10 @@ final class VmCircuitryServiceClient(final VmService _vmService)
 
   @override
   Future<CircuitGraphData> getCircuitGraph(String circuitId) async {
+    final isolateId = await _getIsolateId();
     final response = await _vmService.callServiceExtension(
       'ext.circuitry.getCircuitGraph',
+      isolateId: isolateId,
       args: {'id': circuitId},
     );
     if (response.json case final Map<String, Object?> json) {
@@ -77,8 +93,10 @@ final class VmCircuitryServiceClient(final VmService _vmService)
 
   @override
   Future<bool> forceResolveWire(String circuitId, String wireKey) async {
+    final isolateId = await _getIsolateId();
     final response = await _vmService.callServiceExtension(
       'ext.circuitry.forceResolveWire',
+      isolateId: isolateId,
       args: {'id': circuitId, 'key': wireKey},
     );
     return switch (response.json) {

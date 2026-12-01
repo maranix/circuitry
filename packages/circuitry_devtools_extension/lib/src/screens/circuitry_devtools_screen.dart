@@ -20,13 +20,23 @@ class const CircuitryDevToolsScreen({
 }
 
 class _CircuitryDevToolsScreenState extends State<CircuitryDevToolsScreen> {
-  late final CircuitryDevToolsController _controller;
+  late CircuitryDevToolsController _controller;
 
   @override
   void initState() {
     super.initState();
     _controller = .new(widget.serviceClient);
     _controller.init();
+  }
+
+  @override
+  void didUpdateWidget(covariant CircuitryDevToolsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.serviceClient != widget.serviceClient) {
+      _controller.dispose();
+      _controller = .new(widget.serviceClient);
+      _controller.init();
+    }
   }
 
   @override
