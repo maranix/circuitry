@@ -14,6 +14,11 @@ typedef CircuitDependencyWidgetBuilder<T> = Widget Function(
 /// [CircuitBuilder] localizes dependency consumption to leaf widgets, avoiding full-screen
 /// rebuilds and removing boilerplate calls to `CircuitProvider.of(context).get<T>()`.
 ///
+/// [CircuitBuilder] reads from an already-compiled [Circuit]. Mount it beneath a
+/// [CircuitProvider] in the ready state (`CircuitReady`) or a [CircuitProvider.value].
+/// If no ready circuit is available, the underlying [CircuitProvider.of] lookup throws
+/// a [StateError].
+///
 /// ## Examples
 ///
 /// ### Untagged Dependency

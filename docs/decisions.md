@@ -1,5 +1,12 @@
 # Decisions
 
+## 2026-12-12: Immutable Built Circuits Require Full Recompilation on Wire Changes
+
+- **Status:** agreed
+- **Choice:** Treat a compiled `Circuit` as immutable for its lifetime. `CircuitProvider` recompiles only when its `wires` list changes (compared with `listEquals`); it intentionally offers no wire replacement, instance overriding, or live container reconfiguration API.
+- **Reason:** Mutable wire or instance replacement on an already-built container creates conflicting lifecycle ownership, disposal-ordering hazards, and instance leaks. Changing any wire requires re-evaluating the full dependency graph and disposing the previous container in reverse topological order.
+- **Alternative:** In-place wire swapping or instance overriding on a live circuit was rejected due to lifecycle-ownership ambiguity and leakage risks.
+
 ## 2026-11-15: Monorepo Foundation and Platform Architecture
 
 - **Status:** agreed

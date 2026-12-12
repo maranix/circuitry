@@ -2,6 +2,29 @@
 
 All notable changes to the Circuitry monorepo are documented in this file.
 
+## 0.5.2 - 2026-12-12
+
+### `circuitry_flutter` v0.5.2
+- Dispatch `CircuitProvider.listener` callbacks outside the widget build phase, so listeners can safely trigger navigation, show snackbars, or mutate UI state when `wires` change.
+- Forward fully-qualified enum tags (e.g. `AppScope.global`) as DevTools debug labels and keep `CircuitRegistry` labels synchronized when `tag` changes without recompiling wires.
+- Corrected `tag`-based documentation and clarified that `CircuitProvider.value` does not register its container with `CircuitRegistry`.
+
+## 0.5.1 - 2026-11-25
+
+### `circuitry` v0.5.1
+- Added `circuitry_analyzer_plugin` setup instructions for edit-time static DAG validation.
+
+### `circuitry_flutter` v0.5.1
+- Added `circuitry_analyzer_plugin` setup instructions across `CircuitProvider` and `Circuit.build`.
+- Updated the `circuitry` dependency constraint to `^0.5.1`.
+
+### `circuitry_devtools_extension` v0.5.1
+- Fixed the live VM Service connection falling back to the mock client on initial build.
+- Resolved and forwarded the target `isolateId` for `ext.circuitry.*` extension calls.
+
+### `circuitry_analyzer_plugin` v0.1.0
+- Initial release with four default-enabled warning rules: `circuitry_duplicate_wire`, `circuitry_missing_wire`, `circuitry_prefer_trigger_wire`, and `circuitry_avoid_async_in_wire`.
+
 ## 0.5.0 - 2026-11-24
 
 Performance optimization release introducing type-indexed fast-path retrieval and single-hash lookups to `circuitry`.
