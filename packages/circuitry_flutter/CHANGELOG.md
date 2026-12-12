@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.2
+
+### Fixes
+- Dispatch `CircuitProvider.listener` callbacks outside the widget build phase, so listeners can safely trigger navigation, show snackbars, or mutate UI state when `wires` change.
+- Forward fully-qualified enum tags (e.g. `AppScope.global`) as DevTools debug labels and keep `CircuitRegistry` labels synchronized when `tag` changes without recompiling wires.
+
+### Documentation
+- Corrected the `CircuitProvider` quickstart and feature list to use `tag` instead of the removed `debugTag` parameter, and clarified that `CircuitProvider.value` does not register its container with `CircuitRegistry`.
+
 ## 0.5.1
 
 ### Documentation & Dependencies
