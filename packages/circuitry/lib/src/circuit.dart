@@ -67,12 +67,19 @@ final class Circuit._(final CircuitGraph _graph) {
       }
       return circuit;
     } catch (error) {
+      // Emit the failure while the circuit is still registered; disposal below
+      // unregisters it, which would otherwise suppress this event.
       if (isDebugMode) {
         CircuitRegistry.instance.onCircuitFailed(
           circuit,
           error,
           debugTag: debugTag,
         );
+      }
+      try {
+        await circuit.dispose();
+      } catch (_) {
+        // Suppress secondary disposal errors so original build failure is preserved.
       }
       rethrow;
     }
@@ -160,45 +167,36 @@ final class Circuit._(final CircuitGraph _graph) {
 
   /// Resolves all [AsyncWire]s in parallel topological waves.
   ///
-  /// Fails fast upon the first error in any wave using [Future.wait] with `eagerError: true`,
-  /// immediately performing reverse topological disposal on already-initialized instances
-  /// before rethrowing the failure.
+  /// Fails fast upon the first error in any wave using [Future.wait] with `eagerError: true`.
+  /// Cleanup of already-initialized instances is performed by [Circuit.build], which
+  /// disposes this circuit before rethrowing the failure.
   Future<void> _resolveAsyncWaves() async {
-    try {
-      for (var level = 0; level <= _graph.maxLevel; level++) {
-        final asyncWires = _graph.asyncWiresAtLevel(level);
-        if (asyncWires.isEmpty) continue;
+    for (var level = 0; level <= _graph.maxLevel; level++) {
+      final asyncWires = _graph.asyncWiresAtLevel(level);
+      if (asyncWires.isEmpty) continue;
 
-        await Future.wait(
-          asyncWires.map((wire) async {
-            final instance = await wire.connect(this);
-            if (_isDisposed) {
-              try {
-                await wire.disposeInstance(instance);
-              } catch (_) {
-                // Suppress disposal errors during teardown of late-resolving wire.
-              }
-            } else {
-              _cacheInstance(wire.key, instance);
-              if (isDebugMode) {
-                CircuitRegistry.instance.onWireResolved(
-                  this,
-                  wire.key,
-                  isAsync: true,
-                );
-              }
+      await Future.wait(
+        asyncWires.map((wire) async {
+          final instance = await wire.connect(this);
+          if (_isDisposed) {
+            try {
+              await wire.disposeInstance(instance);
+            } catch (_) {
+              // Suppress disposal errors during teardown of late-resolving wire.
             }
-          }),
-          eagerError: true,
-        );
-      }
-    } catch (error, stackTrace) {
-      try {
-        await dispose();
-      } catch (_) {
-        // Suppress secondary disposal errors so original build failure is preserved.
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+          } else {
+            _cacheInstance(wire.key, instance);
+            if (isDebugMode) {
+              CircuitRegistry.instance.onWireResolved(
+                this,
+                wire.key,
+                isAsync: true,
+              );
+            }
+          }
+        }),
+        eagerError: true,
+      );
     }
   }
 

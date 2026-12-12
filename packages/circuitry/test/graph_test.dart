@@ -4,6 +4,29 @@ import 'package:test/test.dart';
 
 enum Environment { dev, prod }
 
+enum _ChainTag {
+  n0,
+  n1,
+  n2,
+  n3,
+  n4,
+  n5,
+  n6,
+  n7,
+  n8,
+  n9,
+  n10,
+  n11,
+  n12,
+  n13,
+  n14,
+  n15,
+  n16,
+  n17,
+  n18,
+  n19,
+}
+
 final class ConfigService;
 final class DatabaseService;
 final class UserService;
@@ -115,6 +138,30 @@ void main() {
       expect(graph.asyncWiresAtLevel(0), isEmpty);
       expect(graph.asyncWiresAtLevel(1), equals([dbWire]));
       expect(graph.asyncWiresAtLevel(2), isEmpty);
+    });
+
+    test('compile buckets a deep chain into one wire per wave', () {
+      final wires = <CircuitWire>[Wire.tag(() => 0, tag: _ChainTag.n0)];
+      for (var i = 1; i < _ChainTag.values.length; i++) {
+        wires.add(
+          Wire.takesTagged<int, _ChainTag>(_ChainTag.values[i - 1])
+              .to((dep) => dep + 1, tag: _ChainTag.values[i]),
+        );
+      }
+
+      final graph = CircuitGraph(wires).compile();
+
+      expect(graph.maxLevel, equals(_ChainTag.values.length - 1));
+      for (var level = 0; level <= graph.maxLevel; level++) {
+        final levelWires = graph.wiresAtLevel(level);
+        expect(levelWires, hasLength(1));
+        expect(levelWires.single.key, equals((int, _ChainTag.values[level])));
+        expect(graph.asyncWiresAtLevel(level), isEmpty);
+      }
+      expect(
+        graph.topologicalOrder,
+        equals([for (final tag in _ChainTag.values) (int, tag)]),
+      );
     });
 
     test('compile handles empty graph edge case', () {

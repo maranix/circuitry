@@ -4,6 +4,9 @@
 
 ## Done this release
 
+- Replace per-level wire filtering in `CircuitGraph.compile()` with a single-pass level bucket, making compilation O(V + E) for deep graphs (~28x faster for a 1,000-node chain), and make the compilation benchmark generate genuinely multi-wave DAGs plus a deep-chain case.
+- Build a single descriptor snapshot in `CircuitIntrospection.toJson()` and precompute topological sort labels.
+- Emit `circuit_failed` telemetry before disposing a failed circuit so the event is not dropped during unregistration.
 - Fix `CircuitProvider` listener dispatch so state-transition callbacks run outside the widget build phase, allowing safe navigation and snackbars on `wires` updates.
 - Forward fully-qualified tags (e.g. `AppScope.global`) as DevTools labels and keep `CircuitRegistry` debug labels synchronized when `tag` changes without recompiling wires.
 - Refresh `circuitry_flutter` README/example documentation to replace the removed `debugTag` parameter with `tag` and clarify `CircuitProvider.value` registry behavior.

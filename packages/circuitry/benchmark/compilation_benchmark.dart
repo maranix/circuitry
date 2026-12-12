@@ -13,6 +13,29 @@ class _BenchmarkAction implements CircuitAction {
   String call() => dep;
 }
 
+// Distinct marker types let a long chain reuse the tag vocabulary without
+// colliding keys: a wire key is `(Type, Enum?)`, so 10 node types x 100 tags
+// yields 1,000 unique keys while keeping the fixture compact.
+final class _Node0 {}
+
+final class _Node1 {}
+
+final class _Node2 {}
+
+final class _Node3 {}
+
+final class _Node4 {}
+
+final class _Node5 {}
+
+final class _Node6 {}
+
+final class _Node7 {}
+
+final class _Node8 {}
+
+final class _Node9 {}
+
 // Helper to generate synthetic DAG of N nodes with multiple topological levels
 List<CircuitWire> _generateDag(int size) {
   final wires = <CircuitWire>[];
@@ -28,25 +51,77 @@ List<CircuitWire> _generateDag(int size) {
     );
   }
 
-  // Dependent wires (Levels 1+)
+  // Dependent wires (Levels 1+). Each node depends on the immediately
+  // preceding node, producing a genuine chain of depth `size - 1` so the
+  // benchmark exercises multi-wave level bucketing rather than a single wave.
   for (var i = rootCount; i < size; i++) {
-    final depIndex = (i - 1) % rootCount;
+    final depTag = _IndexTag.values[(i - 1) % _IndexTag.values.length];
     final tag = _IndexTag.values[i % _IndexTag.values.length];
-    final depTag = _IndexTag.values[depIndex % _IndexTag.values.length];
-
-    if (i % 5 == 0) {
-      wires.add(
-        TriggerWire.takesTagged<String, _IndexTag>(depTag)
-            .to((dep) => _BenchmarkAction(dep), tag: tag),
-      );
-    } else {
-      wires.add(
-        Wire.takesTagged<String, _IndexTag>(depTag)
-            .to((dep) => 'node_${i}_from_$dep', tag: tag),
-      );
-    }
+    wires.add(
+      Wire.takesTagged<String, _IndexTag>(depTag)
+          .to((dep) => 'node_${i}_from_$dep', tag: tag),
+    );
   }
 
+  // Actionable leaves, tagged with their own key type so they do not collide
+  // with the String chain above but still exercise TriggerWire validation.
+  for (var i = 0; i < 5; i++) {
+    final tag = _IndexTag.values[i % _IndexTag.values.length];
+    wires.add(
+      TriggerWire.takesTagged<String, _IndexTag>(tag)
+          .to(_BenchmarkAction.new, tag: tag),
+    );
+  }
+
+  return wires;
+}
+
+/// Generates a single 999-deep chain. Node `i` uses `_Node{i % 10}` and tag
+/// `t{i ~/ 10}`, so each key is unique while every node depends on its
+/// predecessor. A chain this deep previously forced `compile()` to scan the
+/// whole wire map once per level.
+List<CircuitWire> _generateDeepChain(int size) {
+  final wires = <CircuitWire>[];
+  for (var i = 0; i < size; i++) {
+    final tag = _IndexTag.values[(i ~/ 10) % _IndexTag.values.length];
+    if (i == 0) {
+      wires.add(Wire.tag<_Node0, _IndexTag>(() => _Node0(), tag: tag));
+      continue;
+    }
+    final prevTag = _IndexTag.values[((i - 1) ~/ 10) % _IndexTag.values.length];
+    wires.add(switch (i % 10) {
+      0 => Wire.takesTagged<_Node9, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node0(), tag: tag),
+      1 => Wire.takesTagged<_Node0, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node1(), tag: tag),
+      2 => Wire.takesTagged<_Node1, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node2(), tag: tag),
+      3 => Wire.takesTagged<_Node2, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node3(), tag: tag),
+      4 => Wire.takesTagged<_Node3, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node4(), tag: tag),
+      5 => Wire.takesTagged<_Node4, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node5(), tag: tag),
+      6 => Wire.takesTagged<_Node5, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node6(), tag: tag),
+      7 => Wire.takesTagged<_Node6, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node7(), tag: tag),
+      8 => Wire.takesTagged<_Node7, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node8(), tag: tag),
+      _ => Wire.takesTagged<_Node8, _IndexTag>(
+        prevTag,
+      ).to((_) => _Node9(), tag: tag),
+    });
+  }
   return wires;
 }
 
@@ -161,6 +236,7 @@ void main() async {
   final dag10 = _generateDag(10);
   final dag35 = _generateDag(35);
   final dag100 = _generateDag(100);
+  final dag1000 = _generateDeepChain(1000);
 
   const warmupRounds = 500;
   const benchmarkRounds = 2000;
@@ -211,6 +287,22 @@ void main() async {
       }
     },
     iterations: benchmarkRounds ~/ 2,
+    rounds: sampleRounds,
+  );
+
+  _benchmark(
+    name: 'CircuitGraph.compile() [1000 nodes - Deep Chain DAG]',
+    warmup: () {
+      for (var i = 0; i < 10; i++) {
+        blackhole = CircuitGraph(dag1000).compile();
+      }
+    },
+    run: () {
+      for (var i = 0; i < 100; i++) {
+        blackhole = CircuitGraph(dag1000).compile();
+      }
+    },
+    iterations: 100,
     rounds: sampleRounds,
   );
 

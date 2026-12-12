@@ -131,12 +131,15 @@ final class CircuitIntrospectionImpl(final Circuit _circuit)
     if (_circuit.graph.wireMap.isEmpty) {
       return const <int, List<WireDescriptor>>{};
     }
+    return _wavesFrom(wires);
+  }
 
+  Map<int, List<WireDescriptor>> _wavesFrom(List<WireDescriptor> descriptors) {
     final waveMap = <int, List<WireDescriptor>>{
       for (var i = 0; i <= _circuit.graph.maxLevel; i++) i: <WireDescriptor>[],
     };
 
-    for (final descriptor in wires) {
+    for (final descriptor in descriptors) {
       waveMap[descriptor.topologicalLevel]!.add(descriptor);
     }
 
@@ -226,13 +229,24 @@ final class CircuitIntrospectionImpl(final Circuit _circuit)
   }
 
   @override
-  Map<String, Object?> toJson() => {
-    'wires': wires.map((w) => w.toJson()).toList(),
-    'waves': waves.map(
-      (level, waveWires) =>
-          MapEntry(level.toString(), waveWires.map((w) => w.toJson()).toList()),
-    ),
-    'maxWaveLevel': maxWaveLevel,
-    'topologicalOrder': topologicalOrder.map(formatWireKey).toList(),
-  };
+  Map<String, Object?> toJson() {
+    // Build the descriptor snapshot once; `wires` and `waves` each construct a
+    // fresh list of descriptors, so deriving both from a single snapshot avoids
+    // tripling the work on large graphs.
+    final descriptors = wires;
+    final waveMap = descriptors.isEmpty
+        ? const <int, List<WireDescriptor>>{}
+        : _wavesFrom(descriptors);
+    return {
+      'wires': descriptors.map((w) => w.toJson()).toList(),
+      'waves': waveMap.map(
+        (level, waveWires) => MapEntry(
+          level.toString(),
+          waveWires.map((w) => w.toJson()).toList(),
+        ),
+      ),
+      'maxWaveLevel': maxWaveLevel,
+      'topologicalOrder': topologicalOrder.map(formatWireKey).toList(),
+    };
+  }
 }

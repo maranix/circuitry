@@ -64,12 +64,16 @@ final class CircuitGraph(final List<CircuitWire> wires) {
     if (_topologicalOrder != null) return _topologicalOrder!;
 
     final keys = _wireMap!.keys.toList();
+    // Precompute labels so the comparator performs no string formatting.
+    final labels = <WireKey, String>{
+      for (final key in keys) key: formatWireKey(key),
+    };
     keys.sort((a, b) {
       final levelA = _levels![a] ?? 0;
       final levelB = _levels![b] ?? 0;
       final cmp = levelA.compareTo(levelB);
       if (cmp != 0) return cmp;
-      return formatWireKey(a).compareTo(formatWireKey(b));
+      return labels[a]!.compareTo(labels[b]!);
     });
     return _topologicalOrder = .unmodifiable(keys);
   }
@@ -94,17 +98,27 @@ final class CircuitGraph(final List<CircuitWire> wires) {
 
     final (levelsMap, computedMaxLevel) = computeTopologicalLevels(map);
 
+    // Bucket wires by level in a single pass. Filtering the full map once per
+    // level is O(wires * maxLevel), which degenerates quadratically for deep
+    // chains; a direct bucket pass stays O(wires).
     final wiresByLevel = List.generate(
       computedMaxLevel + 1,
-      (level) => map.values.where((w) => levelsMap[w.key] == level).toList(),
+      (_) => <CircuitWire>[],
+      growable: false,
+    );
+    final asyncWiresByLevel = List.generate(
+      computedMaxLevel + 1,
+      (_) => <AsyncWire<Object?>>[],
       growable: false,
     );
 
-    final asyncWiresByLevel = List.generate(
-      computedMaxLevel + 1,
-      (level) => wiresByLevel[level].whereType<AsyncWire<Object?>>().toList(),
-      growable: false,
-    );
+    for (final wire in map.values) {
+      final level = levelsMap[wire.key]!;
+      wiresByLevel[level].add(wire);
+      if (wire is AsyncWire<Object?>) {
+        asyncWiresByLevel[level].add(wire);
+      }
+    }
 
     final reverseMap = <WireKey, Set<WireKey>>{
       for (final key in map.keys) key: <WireKey>{},

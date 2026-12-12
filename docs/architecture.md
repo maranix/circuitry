@@ -203,8 +203,8 @@ flowchart TD
   - Missing dependencies throw `MissingWireException`
   - Cycles throw `CircularDependencyException` with cycle paths
 - `CircuitGraph` exposes validation methods (`validateDuplicates()`, `validateDependencies()`, `detectCycles()`, `computeTopologicalLevels()`) for isolated testing and maintenance.
-- Precomputes topological levels and wave buckets (`wiresByLevel`, `asyncWiresByLevel`) in `CircuitGraph` during `compile()` for O(1) wave access.
-- Resolves `AsyncWire`s in parallel topological waves using `Future.wait` with fail-fast semantics (`eagerError: true`). Immediately aborts wave execution and tears down partially initialized instances in reverse topological order upon the first failure, safely disposing late-completing in-flight async singletons.
+- Precomputes topological levels and wave buckets (`wiresByLevel`, `asyncWiresByLevel`) in a single pass over the wire map during `compile()`, keeping compilation O(V + E) even for deep dependency chains instead of filtering once per wave, and providing O(1) wave access.
+- Resolves `AsyncWire`s in parallel topological waves using `Future.wait` with fail-fast semantics (`eagerError: true`). On the first failure, `Circuit.build` emits the failure event, then tears down partially initialized instances in reverse topological order, safely disposing late-completing in-flight async singletons before rethrowing.
 
 ### 7. Reverse Topological Wave Disposal
 - `Circuit.dispose()` performs idempotent teardown in reverse topological dependency waves (`leaves -> roots`), ensuring consumers are disposed before their underlying dependencies.

@@ -202,9 +202,10 @@ cd packages/circuitry && dart run benchmark/compilation_benchmark.dart
 | `circuit.getTagged<T, K>(tag)` | **14,309,427 ops/sec** | **69.88 ns/op** | Record tuple key `(Type, Enum)` lookup |
 | `circuit.get<Action>()` | **36,063,327 ops/sec** | **27.73 ns/op** | Retained action singleton retrieval |
 | Action direct invocation | **1,000,000,000+ ops/sec** | **< 1.00 ns/op** | Direct `action(...)` call (zero GC churn) |
-| Micro DAG Compilation (10 nodes) | **35,761 comp/sec** | **27.96 µs/comp** | Cycle detection, missing check, wave grouping |
-| Feature DAG Compilation (35 nodes) | **10,899 comp/sec** | **91.75 µs/comp** | Multi-wave dependency compilation |
-| Monolith DAG Compilation (100 nodes)| **4,871 comp/sec** | **205.31 µs/comp** | Large graph validation & topological ordering |
+| Micro DAG Compilation (10 nodes) | **36,153 comp/sec** | **27.66 µs/comp** | Cycle detection, missing check, wave grouping |
+| Feature DAG Compilation (35 nodes) | **11,499 comp/sec** | **86.97 µs/comp** | Multi-wave dependency compilation |
+| Monolith DAG Compilation (100 nodes)| **4,714 comp/sec** | **212.12 µs/comp** | Large graph validation & topological ordering |
+| Deep Chain Compilation (1,000 nodes)| **502 comp/sec** | **1,990.77 µs/comp** | Linear-time wave bucketing over a 999-deep chain |
 
 ---
 
