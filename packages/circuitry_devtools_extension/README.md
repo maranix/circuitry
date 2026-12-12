@@ -27,7 +27,7 @@ Add `circuitry_devtools_extension` to your project's `dev_dependencies`:
 
 ```yaml
 dev_dependencies:
-  circuitry_devtools_extension: ^0.5.1
+  circuitry_devtools_extension: ^0.5.2
 ```
 
 ---

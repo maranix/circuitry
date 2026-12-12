@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.2
+- Bump dependencies to their latest version and `circuitry` to `0.5.2`
+
 ## 0.5.1
 
 ### Bug Fixes
