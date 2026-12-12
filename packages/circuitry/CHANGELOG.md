@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.2
+
+### Performance
+- **Linear-Time Wave Bucketing**: `CircuitGraph.compile()` now assigns wires to `wiresByLevel` and `asyncWiresByLevel` in a single O(V) pass instead of filtering the full wire map once per topological level. Compiling a 1,000-node deep chain improved from ~56 ms to ~2 ms (~28x faster); shallow graphs are unchanged.
+- **Cheaper Compilation Benchmarks**: The DAG compilation benchmark generator now produces genuinely multi-wave graphs (previously every node depended on a root, yielding a single wave), and adds a 1,000-node deep-chain benchmark to guard against quadratic regressions.
+- **Single-Snapshot Introspection JSON**: `CircuitIntrospection.toJson()` builds one descriptor snapshot and derives `wires`/`waves` from it, avoiding duplicated descriptor construction and initialization checks.
+- **Precomputed Sort Labels**: `CircuitGraph.topologicalOrder` formats each wire key once per ordering instead of per comparator invocation.
+
+### Fixes
+- Emit the `circuit_failed` DevTools telemetry event before disposing a failed circuit. Previously disposal unregistered the circuit first, so the failure event was silently dropped.
+
 ## 0.5.1
 
 ### Documentation

@@ -4,6 +4,12 @@ All notable changes to the Circuitry monorepo are documented in this file.
 
 ## 0.5.2 - 2026-12-12
 
+### `circuitry` v0.5.2
+- `CircuitGraph.compile()` now buckets wires into topological levels in a single pass, keeping compilation O(V + E) for deep chains (~28x faster at 1,000 nodes) instead of filtering the wire map once per level.
+- `CircuitIntrospection.toJson()` builds one descriptor snapshot instead of reconstructing wires and waves separately, and `topologicalOrder` formats sort labels once.
+- The compilation benchmark generator now emits genuinely multi-wave DAGs and includes a 1,000-node deep-chain case.
+- Fixed the `circuit_failed` telemetry event being dropped because the failed circuit was unregistered before the event was emitted.
+
 ### `circuitry_flutter` v0.5.2
 - Dispatch `CircuitProvider.listener` callbacks outside the widget build phase, so listeners can safely trigger navigation, show snackbars, or mutate UI state when `wires` change.
 - Forward fully-qualified enum tags (e.g. `AppScope.global`) as DevTools debug labels and keep `CircuitRegistry` labels synchronized when `tag` changes without recompiling wires.
