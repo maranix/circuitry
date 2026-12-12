@@ -1700,6 +1700,51 @@ void main() {
         expect(foundFeature, isNull);
       },
     );
+
+    testWidgets(
+      'forwards fully-qualified tag to CircuitRegistry and updates it on tag changes',
+      (tester) async {
+        CircuitRegistry.instance.clear();
+        addTearDown(CircuitRegistry.instance.clear);
+
+        late StateSetter updateTree;
+        _TestScope? activeTag = _TestScope.global;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                updateTree = setState;
+                return CircuitProvider(
+                  tag: activeTag,
+                  wires: [
+                    Wire<_RepositoryA>(() => const _RepositoryA('scoped')),
+                  ],
+                  builder: (context, state) => state is CircuitReady
+                      ? const Text('Ready')
+                      : const Text('Building'),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final initial = CircuitRegistry.instance.descriptors;
+        expect(initial, hasLength(1));
+        expect(initial.single.debugTag, equals('_TestScope.global'));
+
+        updateTree(() {
+          activeTag = _TestScope.feature;
+        });
+        await tester.pumpAndSettle();
+
+        final updated = CircuitRegistry.instance.descriptors;
+        expect(updated, hasLength(1));
+        expect(updated.single.debugTag, equals('_TestScope.feature'));
+      },
+    );
   });
 
   group('CircuitProvider listener Callback', () {
@@ -1838,5 +1883,55 @@ void main() {
         expect(stateTransitions[2], isA<CircuitReady>());
       },
     );
+
+    testWidgets('listener can safely navigate when wires change', (
+      tester,
+    ) async {
+      var wires = <CircuitWire>[
+        Wire<_RepositoryA>(() => const _RepositoryA('initial')),
+      ];
+      late StateSetter updateTree;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Navigator(
+            onGenerateRoute: (_) => PageRouteBuilder<void>(
+              pageBuilder: (_, _, _) => StatefulBuilder(
+                builder: (context, setState) {
+                  updateTree = setState;
+                  return CircuitProvider(
+                    wires: wires,
+                    listener: (context, state) {
+                      if (state is CircuitBuilding) {
+                        Navigator.of(context).push(
+                          PageRouteBuilder<void>(
+                            pageBuilder: (_, _, _) => const Text('pushed'),
+                          ),
+                        );
+                      }
+                    },
+                    builder: (context, state) => switch (state) {
+                      CircuitReady() => const Text('Ready'),
+                      _ => const Text('Building'),
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Ready'), findsOneWidget);
+
+      updateTree(() {
+        wires = [Wire<_RepositoryA>(() => const _RepositoryA('updated'))];
+      });
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('pushed'), findsOneWidget);
+    });
   });
 }

@@ -6,7 +6,7 @@ An end-to-end sample application demonstrating runtime dependency injection usin
 
 - **Synchronous Wires**: `LoggerService` registered with `Wire.new(LoggerService.new)` and accessed by dependent services.
 - **Asynchronous Wires with Lifecycle Hooks**: `AppDatabase` connects asynchronously using `AsyncWire.takes<LoggerService>().to(...)` and registers an `onDispose` teardown callback.
-- **Tagged Configuration**: `AppConfig` providing version and application metadata.
+- **Configuration Wire**: `AppConfig` provides version and application metadata to descendants.
 - **Reactive State Pattern Matching**: `CircuitProvider` displays a loading splash during asynchronous wave compilation (`CircuitBuilding`), transitions to `HomeScreen` when ready (`CircuitReady`), and displays error handling (`CircuitFailure`).
 - **DevTools Extension Ready**: Connects seamlessly to the Circuitry DevTools extension when launched in debug mode.
 

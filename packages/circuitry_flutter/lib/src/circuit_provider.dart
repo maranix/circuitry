@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:circuitry/circuitry.dart';
 import 'package:circuitry_flutter/src/circuit_state.dart';
 import 'package:flutter/foundation.dart';
@@ -157,13 +159,16 @@ sealed class const CircuitProvider._({super.key}) extends StatelessWidget {
   /// Asynchronously compiles [wires] into a [Circuit] and yields reactive [CircuitState] to [builder].
   ///
   /// Optionally accepts a [listener] callback invoked whenever [CircuitState] transitions
-  /// (e.g. entering [CircuitReady], [CircuitFailure], or restarting compilation).
+  /// (e.g. entering [CircuitReady], [CircuitFailure], or restarting compilation). Callbacks are
+  /// dispatched outside the widget build phase, so listeners may safely show snackbars, trigger
+  /// navigation, or emit telemetry.
   ///
   /// Optionally associates this provider's [Circuit] with [tag] for scoped O(1) retrieval
   /// across nested [CircuitProvider] hierarchies via [CircuitProvider.of] or [CircuitProvider.maybeOf].
   /// In debug mode (`kDebugMode`), [tag] also labels the container in DevTools and the ambient
-  /// [CircuitRegistry]. In profile and release modes, DevTools labeling in [CircuitRegistry] is
-  /// a complete no-op and is stripped by the compiler.
+  /// [CircuitRegistry] using its fully-qualified enum name (e.g. `AppScope.global`). In profile and
+  /// release modes, DevTools labeling in [CircuitRegistry] is a complete no-op and is stripped by
+  /// the compiler.
   ///
   /// During initialization, [AsyncWire] singletons are resolved concurrently in
   /// topological waves. While compilation is in flight, [builder] receives a
@@ -191,9 +196,8 @@ sealed class const CircuitProvider._({super.key}) extends StatelessWidget {
   ///
   /// Optionally associates [value] with [tag] for scoped O(1) retrieval
   /// across nested [CircuitProvider] hierarchies via [CircuitProvider.of] or [CircuitProvider.maybeOf].
-  /// In debug mode (`kDebugMode`), [tag] also labels the container in DevTools and the ambient
-  /// [CircuitRegistry]. In profile and release modes, DevTools labeling in [CircuitRegistry] is
-  /// a complete no-op and is stripped by the compiler.
+  /// This constructor does not register [value] with [CircuitRegistry] or label it in DevTools;
+  /// pass a `debugTag` to `Circuit.build` directly when pre-building the container.
   ///
   /// Descendant widgets can immediately access [value] via [CircuitProvider.of] or
   /// [CircuitProvider.maybeOf].
@@ -353,29 +357,40 @@ class _CircuitWireStatefulState extends State<_CircuitWireStateful> {
   void didUpdateWidget(covariant _CircuitWireStateful oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!listEquals(widget.wires, oldWidget.wires)) {
-      _compilationEpoch++;
       _circuit?.dispose().ignore();
       _circuit = null;
       setState(() {
         _state = const .building();
       });
-      widget.listener?.call(context, _state);
+      final buildingState = _state;
+      // Defer the callback until after the current build phase so listeners may
+      // safely navigate, show snackbars, or otherwise mutate UI state.
+      scheduleMicrotask(() {
+        if (mounted) widget.listener?.call(context, buildingState);
+      });
       _startCompilation();
+    } else if (widget.tag != oldWidget.tag) {
+      final circuit = _circuit;
+      if (circuit != null && kDebugMode) {
+        CircuitRegistry.instance.setDebugTag(circuit, widget.tag?.toString());
+      }
     }
   }
 
+  String? get _debugTag => kDebugMode ? widget.tag?.toString() : null;
+
   void _startCompilation() {
     final currentEpoch = ++_compilationEpoch;
-    Circuit.build(
-      widget.wires,
-      debugTag: kDebugMode ? widget.tag?.name : null,
-    ).then(
+    Circuit.build(widget.wires, debugTag: _debugTag).then(
       (circuit) {
         if (!mounted || currentEpoch != _compilationEpoch) {
           circuit.dispose().ignore();
           return;
         }
         _circuit = circuit;
+        if (kDebugMode) {
+          CircuitRegistry.instance.setDebugTag(circuit, _debugTag);
+        }
         setState(() {
           _state = .ready(circuit);
         });

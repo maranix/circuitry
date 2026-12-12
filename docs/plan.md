@@ -4,6 +4,10 @@
 
 ## Done this release
 
+- Fix `CircuitProvider` listener dispatch so state-transition callbacks run outside the widget build phase, allowing safe navigation and snackbars on `wires` updates.
+- Forward fully-qualified tags (e.g. `AppScope.global`) as DevTools labels and keep `CircuitRegistry` debug labels synchronized when `tag` changes without recompiling wires.
+- Refresh `circuitry_flutter` README/example documentation to replace the removed `debugTag` parameter with `tag` and clarify `CircuitProvider.value` registry behavior.
+
 - Introduce `packages/circuitry_analyzer_plugin` based on `analysis_server_plugin`:
   - Add `circuitry_duplicate_wire` warning rule to detect duplicate wire keys statically.
   - Add `circuitry_missing_wire` warning rule to catch missing dependencies in static wire lists.
