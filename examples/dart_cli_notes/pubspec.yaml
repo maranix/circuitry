@@ -1,0 +1,13 @@
+name: dart_cli_notes
+description: Minimal pure Dart CLI notes example powered by Circuitry.
+publish_to: 'none'
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  circuitry: any
+
+dev_dependencies:
+  test: ^1.25.0
