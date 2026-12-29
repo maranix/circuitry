@@ -1,5 +1,22 @@
 # Decisions
 
+## 2026-12-29: API Ergonomics — Single-Generic `.to<T>()`, Native `overrides`, and Callback-Based `CircuitProvider`
+
+- **Status:** agreed
+- **Choice:**
+  1. Split accumulator finalizers on `WireBuilder`, `AsyncWireBuilder`, and `TriggerWireBuilder` into single-generic `.to<T>(...)` (untagged) and `.toTagged<T, K extends Enum>(..., {required K tag, ...})`.
+  2. Add optional `List<CircuitWire> overrides = const []` to `Circuit.build(...)` with separate duplicate validation (`DuplicateWireException`), strict key matching (`MissingWireException` on unregistered or subtype-mismatched keys), cross-kind replacement, and full DAG revalidation on the merged list.
+  3. Change `CircuitProvider.wires` to `required CircuitWiresBuilder wires` (`List<CircuitWire> Function()`), add optional `CircuitWiresBuilder? overrides`, evaluate both once in `initState`, and rebuild only when `tag` (or widget `Key`) changes. Update `circuitry_analyzer_plugin` to unwrap `CircuitProvider(wires: () => [...])` / single-return block bodies and recognize `.toTagged`.
+- **Reason:** Eliminates leaked `<Interface, Enum>` type arguments when binding concrete subtypes, removes bespoke test-override parameters from app wiring helpers, and prevents full circuit teardown/recompilation when inline wire lists are rebuilt by a parent widget.
+- **Alternative:** Retaining optional `K? tag` on `.to` (forces callers to pass dummy tag type args), allowing silent unregistered overrides (hides subtype mismatch bugs in tests), or keeping `listEquals` on `CircuitProvider(wires: [...])` (breaks inline lists inside `StatelessWidget.build`).
+
+## 2026-12-29: Expose Optional `onDisposing` Callback on `CircuitProvider`
+
+- **Status:** agreed
+- **Choice:** Add an optional `CircuitDisposalCallback? onDisposing` (`void Function(Future<void> disposal)`) parameter to `CircuitProvider.new`, invoked whenever a compiled circuit starts disposing (on unmount, `wires` replacement, or superseded in-flight build). When provided, the disposal future is passed directly without `.ignore()`; when omitted, `.ignore()` preserves existing fire-and-forget behavior.
+- **Reason:** Because Flutter's `State.dispose()` is synchronous, tests and callers previously had no direct handle to await async `onDispose` hooks or observe `DisposalException` without guessing via `pumpWidget(SizedBox.shrink())` + `pumpAndSettle()`.
+- **Alternative:** Always calling `.ignore()` even when `onDisposing` is provided would hide `DisposalException` from callers that explicitly await the future; adding a separate test-only helper class would duplicate lifecycle tracking outside `CircuitProvider`.
+
 ## 2026-12-29: Deprecate `registerCircuitryDevToolsExtension()` in Favor of `CircuitRegistry.instance.registerVmServiceExtensions()`
 
 - **Status:** agreed

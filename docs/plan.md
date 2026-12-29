@@ -4,6 +4,12 @@
 
 ## Done this release
 
+- Refactor three API ergonomics issues: split accumulator `.to<T>()` and `.toTagged<T, K>()`, add strict native `overrides` to `Circuit.build()` and `CircuitProvider`, switch `CircuitProvider.wires` to a once-per-lifecycle builder callback (rebuilding only on `tag` or `Key` changes), update `circuitry_analyzer_plugin` AST extraction, simplify both examples, and sync READMEs/changelogs/docs.
+
+- Add optional `onDisposing` (`CircuitDisposalCallback`) callback to `CircuitProvider` so callers and widget tests can await async `circuit.dispose()` futures (and observe disposal errors) on unmount, `wires` updates, and superseded in-flight builds; document testing patterns in `packages/circuitry_flutter/README.md`.
+
+- Scaffold `examples/dart_cli_notes` (pure Dart CLI) and `examples/flutter_session_app` (scoped Flutter app with fake wire overrides), wire them into the root pub workspace, `.github/workflows/ci.yml`, `README.md`, and `docs/architecture.md`.
+
 - Deprecate `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` in favor of `CircuitRegistry.instance.registerVmServiceExtensions()` / `unregisterVmServiceExtensions()`, fixing the `dev_dependencies` import trap and documenting pure-Dart `assert` and Flutter `kDebugMode` guards across READMEs, `website/`, and `docs/`.
 - Re-run retrieval and compilation benchmarks in AOT mode (`dart compile exe`), updating root `README.md` with measured latency, throughput, and host environment context.
 - Align Quickstart continuity (`DatabaseService.open`, `UserService.currentUser`) and clarify that static cycle detection is runtime-only (`Circuit.build(wires)`) across READMEs, `website/`, and `docs/architecture.md`.

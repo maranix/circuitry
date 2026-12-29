@@ -6,6 +6,9 @@ Circuitry is architected as an offline, zero-codegen runtime dependency graph co
 
 ```
 circuitry/
+├── examples/
+│   ├── dart_cli_notes/            # Minimal pure Dart CLI example (Wire, AsyncWire, TriggerWire, Mermaid export)
+│   └── flutter_session_app/       # Scoped Flutter app example (nested CircuitProvider, overrides, widget tests)
 ├── packages/
 │   ├── circuitry/                 # Pure Dart runtime dependency injection engine (~28 KB)
 │   │   ├── benchmark/             # Performance benchmark suite (hot-path retrieval & compilation)
@@ -109,7 +112,7 @@ flowchart TD
   end
 
   subgraph Flutter["5. Flutter Bridge (circuitry_flutter)"]
-    CP["CircuitProvider(wires: [...])"]
+    CP["CircuitProvider(wires: () =&gt; [...])"]
     CS["CircuitState Pattern Matching<br/>Building | Ready | Failure"]
     IS["InheritedWidget Context Scope"]
     EP["Epoch Counter (Race Prevention)"]
@@ -137,6 +140,7 @@ flowchart TD
 - Encapsulates `InheritedWidget` scoping within `_CircuitScope`, preventing `BuildContext` extension pollution.
 - Implements `didUpdateWidget` epoch generation tracking to safely cancel and tear down superseded in-flight compilations when wire inputs change.
 - Exposes an optional `listener: (context, state)` callback on `CircuitProvider` to execute one-off side effects (snackbars, navigation, telemetry) on state transitions without violating Flutter layout invariants. Callbacks are dispatched outside the widget build phase, so they may safely mutate UI state.
+- Exposes an optional `onDisposing: (disposal) => ...` (`CircuitDisposalCallback`) callback on `CircuitProvider` so callers and widget tests can await async `circuit.dispose()` futures (or observe `DisposalException`) triggered on unmount, `wires` updates, or superseded in-flight builds. When omitted, disposal futures call `.ignore()`.
 - Forwards fully-qualified provider tags (e.g. `AppScope.global`) to `Circuit.build(debugTag: ...)` and keeps the ambient `CircuitRegistry` label synchronized when `tag` changes without recompiling wires.
 - Provides `CircuitBuilder<T>` (and `CircuitBuilder<T>.tagged`) to localize dependency extraction to leaf widgets without full-screen rebuilds or `CircuitProvider.of` boilerplate.
 - Propagates tagged ancestor circuits via ambient immutable map merging in `_CircuitScope`, enabling descendants across nested scopes to access tagged ancestor circuits in **O(1)** without tree walking.
@@ -252,7 +256,7 @@ flowchart TD
   ```
 - **Default Warning Rules:** All rules are registered via `registry.registerWarningRule(...)`, giving them warning-level severity and enabling them by default without requiring `diagnostics:` YAML entries.
 - **Rule Set:**
-  1. `circuitry_duplicate_wire`: Statically detects duplicate wire keys `(Type, Enum?)` within `Circuit.build([...])` and `CircuitProvider(wires: [...])` list literals.
+  1. `circuitry_duplicate_wire`: Statically detects duplicate wire keys `(Type, Enum?)` within `Circuit.build([...])` and `CircuitProvider(wires: () => [...])` (including single-return block bodies).
   2. `circuitry_missing_wire`: Statically validates that every dependency declared via `.takes<T>()` / `.takesTagged<T, K>()` is fulfilled by another wire in the same static wire list. Safely skips lists with spread elements (`...wires`) or dynamic variables to prevent false positives.
   3. `circuitry_prefer_trigger_wire`: Enforces compile-time blueprint conformance by warning when a class implementing `CircuitAction` is registered via `Wire` or `AsyncWire` instead of `TriggerWire`.
   4. `circuitry_avoid_async_in_wire`: Warns when a synchronous `Wire(...)` factory returns a `Future<T>`, directing developers to use `AsyncWire<T>`.

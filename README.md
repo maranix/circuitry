@@ -138,7 +138,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return CircuitProvider(
-      wires: [
+      wires: () => [
         Wire(() => const DatabaseConfig('app.db')),
         AsyncWire.takes<DatabaseConfig>().to(
           DatabaseService.open,
@@ -177,8 +177,8 @@ class MainScreen extends StatelessWidget {
 - **Zero Codegen on Dart 3.14+**: No `build_runner` or reflection—uses primary constructors, switch expressions, and `(Type, Enum?)` record tuple keys with a type-indexed fast path for untagged `circuit.get<T>()` lookups.
 - **DAG Validation & Runtime Cycle Detection**: `Circuit.build(wires)` validates the graph before instantiating singletons—throwing `DuplicateWireException`, `MissingWireException`, or `CircularDependencyException` (with exact cycle paths).
 - **Parallel Wave Resolution & Reverse-Wave Disposal**: `AsyncWire<T>` resolves concurrently wave-by-wave via `Future.wait(eagerError: true)` with immediate rollback on failure; `circuit.dispose()` tears down active instances in reverse topological order (`leaves -> roots`), aggregating errors into `DisposalException`.
-- **Type-Safe Chaining & Action Blueprints**: Chain dependencies with `.takes<A>()` / `.takesTagged<B, K>(tag)` and constructor tear-offs (`.to(UserService.new)`). `TriggerWire<T extends CircuitAction>` lazily evaluates and retains callable action singletons for zero-churn invocations.
-- **Scoped Flutter Integration**: `CircuitProvider` manages async build lifecycles, `didUpdateWidget` epoch race prevention, unmount disposal, and O(1) tagged ancestor lookups (`Map<Enum, Circuit>`). `CircuitBuilder<T>` localizes dependency reads to leaf widgets.
+- **Type-Safe Chaining & Action Blueprints**: Chain dependencies with `.takes<A>()` / `.takesTagged<B, K>(tag)` and finish with single-generic `.to<R>()` (supports tear-offs like `.to(UserService.new)` and clean interface binding) or `.toTagged<R, K>(..., tag: ...)`. `TriggerWire<T extends CircuitAction>` lazily evaluates and retains callable action singletons for zero-churn invocations.
+- **Scoped Flutter Integration**: `CircuitProvider` evaluates `wires: () => [...]` (and optional `overrides: () => [...]`) once per lifecycle—no recompilation on parent rebuilds—and manages `tag`-change rebuilds with epoch race prevention, unmount disposal (with optional `onDisposing`), and O(1) tagged ancestor lookups (`Map<Enum, Circuit>`). `CircuitBuilder<T>` localizes dependency reads to leaf widgets.
 - **Zero-Overhead Introspection, DevTools & Static Analysis**: On-demand `circuit.inspect()` (`dependentsOf`, `dependenciesOf`, `topologicalOrder`, `toMermaid()`, `toJson()`) tree-shakes away when unused. Debug-only `CircuitRegistry` exposes VM Service endpoints (`ext.circuitry.*`) with zero overhead in profile/release, paired with the opt-in `circuitry_devtools_extension` UI bundle (`dev_dependencies`). `circuitry_analyzer_plugin` shifts duplicate key, missing wire, `CircuitAction`, and async-`Wire` checks to edit time (cycle detection remains runtime-only).
 
 ---
@@ -280,7 +280,7 @@ plugins:
 ```
 
 2. All four warning rules are **enabled by default** with zero configuration required:
-   - **`circuitry_duplicate_wire`**: Flags duplicate wire keys `(Type, Enum?)` within static `Circuit.build([...])` or `CircuitProvider(wires: [...])` lists.
+   - **`circuitry_duplicate_wire`**: Flags duplicate wire keys `(Type, Enum?)` within static `Circuit.build([...])` or `CircuitProvider(wires: () => [...])` lists.
    - **`circuitry_missing_wire`**: Validates that all `.takes<T>()` / `.takesTagged<T, K>()` dependencies are provided in static wire lists (skips lists with spread operators or non-wire expressions).
    - **`circuitry_prefer_trigger_wire`**: Enforces `TriggerWire` for domain services implementing `CircuitAction`.
    - **`circuitry_avoid_async_in_wire`**: Warns when synchronous `Wire` closures return a `Future<T>`.
@@ -298,6 +298,9 @@ circuitry/
 │   ├── decisions.md               # Architectural decision records
 │   ├── architecture.md            # System architecture, module tree, and seams
 │   └── plan.md                    # Active roadmap and checklist
+├── examples/
+│   ├── dart_cli_notes/            # Minimal pure Dart CLI example (Wire, AsyncWire, TriggerWire, Mermaid export)
+│   └── flutter_session_app/       # Scoped Flutter app example (nested CircuitProvider, overrides, widget tests)
 ├── packages/
 │   ├── circuitry/                 # Pure Dart dependency injection engine (~28 KB)
 │   │   ├── benchmark/             # Performance benchmark suite (hot-path retrieval & compilation)
@@ -372,6 +375,10 @@ cd packages/circuitry_flutter && flutter test
 
 # Run DevTools extension tests in circuitry_devtools_extension
 cd packages/circuitry_devtools_extension && flutter test
+
+# Run example app tests
+cd examples/dart_cli_notes && dart test --reporter expanded
+cd examples/flutter_session_app && flutter test
 ```
 
 ### Run Benchmarks
