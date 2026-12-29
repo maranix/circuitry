@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Breaking Changes
+- **Split `.to<T>()` and `.toTagged<T, K>()` on accumulator builders** (`WireBuilder`, `AsyncWireBuilder`, `TriggerWireBuilder`): `.to<T>()` now takes a single type parameter for untagged outputs so interface bindings like `.to<NotesStore>(...)` don't leak a tag generic. Use `.toTagged<T, K>(..., tag: ...)` for tagged outputs.
+
+### Features
+- **Native `overrides` on `Circuit.build()`**: Pass `overrides: [...]` to replace registered wires strictly by exact `(Type, Enum?)` key, supporting cross-kind replacements (e.g. replacing an `AsyncWire` with a sync `Wire` fake). Validates internal duplicates in both lists (`DuplicateWireException`), rejects unregistered or subtype-mismatched override keys (`MissingWireException`), and re-runs full DAG validation on the merged graph.
+
 ## 0.5.2
 
 ### Performance

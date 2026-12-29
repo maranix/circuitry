@@ -47,13 +47,25 @@ final class Circuit._(final CircuitGraph _graph) {
   /// - Missing dependencies -> throws [MissingWireException]
   /// - Circular dependencies -> throws [CircularDependencyException]
   ///
+  /// Optionally accepts [overrides] to replace registered wires by exact [WireKey]
+  /// `(Type, Enum?)`—useful for substituting fakes in tests. Both [wires] and
+  /// [overrides] are checked separately for internal duplicates
+  /// ([DuplicateWireException]). If any override specifies a key that does not exist
+  /// in [wires], a [MissingWireException] is thrown. Cross-kind replacement (e.g.
+  /// replacing an [AsyncWire] with a synchronous [Wire]) is supported, and full DAG
+  /// validation runs on the merged graph.
+  ///
   /// Once validated, all [AsyncWire]s are resolved in parallel topological waves
   /// using [Future.wait] with fail-fast error handling.
   static Future<Circuit> build(
     List<CircuitWire> wires, {
+    List<CircuitWire> overrides = const [],
     String? debugTag,
   }) async {
-    final graph = CircuitGraph(wires)..compile();
+    final effectiveWires = overrides.isEmpty
+        ? wires
+        : _mergeOverrides(wires, overrides);
+    final graph = CircuitGraph(effectiveWires)..compile();
     final circuit = Circuit._(graph);
 
     if (isDebugMode) {
@@ -259,6 +271,41 @@ final class Circuit._(final CircuitGraph _graph) {
         stackTraces: .unmodifiable(stackTraces),
       );
     }
+  }
+
+  static List<CircuitWire> _mergeOverrides(
+    List<CircuitWire> wires,
+    List<CircuitWire> overrides,
+  ) {
+    final merged = <WireKey, CircuitWire>{};
+    for (final wire in wires) {
+      if (merged.containsKey(wire.key)) {
+        throw DuplicateWireException(
+          'Duplicate wire registered for key ${formatWireKey(wire.key)}.',
+          key: wire.key,
+        );
+      }
+      merged[wire.key] = wire;
+    }
+
+    final seenOverrides = <WireKey>{};
+    for (final override in overrides) {
+      if (!seenOverrides.add(override.key)) {
+        throw DuplicateWireException(
+          'Duplicate override wire registered for key ${formatWireKey(override.key)}.',
+          key: override.key,
+        );
+      }
+      if (!merged.containsKey(override.key)) {
+        throw MissingWireException(
+          'Cannot override unregistered wire key ${formatWireKey(override.key)}.',
+          missingKey: override.key,
+        );
+      }
+      merged[override.key] = override;
+    }
+
+    return merged.values.toList(growable: false);
   }
 
   void _checkNotDisposed() {

@@ -1069,4 +1069,159 @@ void main() {
       );
     });
   });
+
+  group('Circuit.build overrides', () {
+    test('replaces AsyncWire with sync Wire fake and resolves downstream dependents', () async {
+      final fakeDb = DatabaseService('fake-in-memory');
+      var originalCalled = false;
+
+      final circuit = await Circuit.build(
+        [
+          AsyncWire<DatabaseService>(() async {
+            originalCalled = true;
+            return DatabaseService('real-db');
+          }),
+          Wire.takes<DatabaseService>().to(UserService.new),
+          TriggerWire.takes<UserService>().to(GreetUserAction.new),
+        ],
+        overrides: [Wire<DatabaseService>(() => fakeDb)],
+      );
+
+      expect(originalCalled, isFalse);
+      expect(circuit.get<DatabaseService>(), same(fakeDb));
+      expect(circuit.get<UserService>().db, same(fakeDb));
+      expect(circuit.get<GreetUserAction>()(title: 'Dr.'), 'Dr. User');
+      await circuit.dispose();
+    });
+
+    test(
+      'replaces a tagged wire without affecting another tag of the same type',
+      () async {
+        final circuit = await Circuit.build(
+          [
+            Wire.tag(() => DatabaseService('dev.db'), tag: Environment.dev),
+            Wire.tag(() => DatabaseService('prod.db'), tag: Environment.prod),
+          ],
+          overrides: [
+            Wire.tag(
+              () => DatabaseService('fake-dev.db'),
+              tag: Environment.dev,
+            ),
+          ],
+        );
+
+        expect(
+          circuit.getTagged<DatabaseService, Environment>(Environment.dev).path,
+          'fake-dev.db',
+        );
+        expect(
+          circuit
+              .getTagged<DatabaseService, Environment>(Environment.prod)
+              .path,
+          'prod.db',
+        );
+        await circuit.dispose();
+      },
+    );
+
+    test(
+      'throws DuplicateWireException for duplicate keys inside overrides',
+      () {
+        expect(
+          () => Circuit.build(
+            [Wire(() => DatabaseService('real'))],
+            overrides: [
+              Wire(() => DatabaseService('fake1')),
+              Wire(() => DatabaseService('fake2')),
+            ],
+          ),
+          throwsA(isA<DuplicateWireException>()),
+        );
+      },
+    );
+
+    test(
+      'throws DuplicateWireException for duplicate keys inside base wires',
+      () {
+        expect(
+          () => Circuit.build(
+            [
+              Wire(() => DatabaseService('real1')),
+              Wire(() => DatabaseService('real2')),
+            ],
+            overrides: [Wire(() => DatabaseService('fake'))],
+          ),
+          throwsA(isA<DuplicateWireException>()),
+        );
+      },
+    );
+
+    test('throws MissingWireException when override key is unregistered or subtype-mismatched', () {
+      expect(
+        () => Circuit.build(
+          [Wire(() => DatabaseService('real'))],
+          overrides: [Wire(() => CacheService('unregistered'))],
+        ),
+        throwsA(isA<MissingWireException>()),
+      );
+
+      expect(
+        () => Circuit.build(
+          [Wire<DatabaseService>(() => DatabaseService('real'))],
+          overrides: [Wire(() => _SubclassDatabase('subtype-mismatch'))],
+        ),
+        throwsA(
+          isA<MissingWireException>().having(
+            (e) => e.missingKey,
+            'missingKey',
+            equals((_SubclassDatabase, null)),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'disposal invokes override onDispose and not replaced wire onDispose',
+      () async {
+        final log = <String>[];
+        final circuit = await Circuit.build(
+          [
+            AsyncWire<DatabaseService>(
+              () async => DatabaseService('real'),
+              onDispose: (_) => log.add('real-disposed'),
+            ),
+          ],
+          overrides: [
+            Wire<DatabaseService>(
+              () => DatabaseService('fake'),
+              onDispose: (_) => log.add('fake-disposed'),
+            ),
+          ],
+        );
+
+        circuit.get<DatabaseService>();
+        await circuit.dispose();
+        expect(log, equals(['fake-disposed']));
+      },
+    );
+
+    test('revalidates merged graph when override introduces a cycle', () {
+      expect(
+        () => Circuit.build(
+          [
+            Wire(() => DatabaseService('real')),
+            Wire.takes<DatabaseService>().to(UserService.new),
+          ],
+          overrides: [
+            Wire.takes<UserService>().to((_) => DatabaseService('cyclic')),
+          ],
+        ),
+        throwsA(isA<CircularDependencyException>()),
+      );
+    });
+  });
+}
+
+final class _SubclassDatabase extends DatabaseService {
+  _SubclassDatabase(super.url);
 }
