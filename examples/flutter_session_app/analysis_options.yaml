@@ -1,0 +1,8 @@
+analyzer:
+  exclude:
+    - build/**
+include: ../../analysis_options.yaml
+
+plugins:
+  circuitry_analyzer_plugin:
+    path: ../../packages/circuitry_analyzer_plugin
