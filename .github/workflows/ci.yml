@@ -58,3 +58,13 @@ jobs:
         run: |
           cd packages/circuitry_analyzer_plugin
           dart test
+
+      - name: Run CLI Example Tests (dart_cli_notes)
+        run: |
+          cd examples/dart_cli_notes
+          dart test --reporter expanded
+
+      - name: Run Flutter Example Tests (flutter_session_app)
+        run: |
+          cd examples/flutter_session_app
+          flutter test

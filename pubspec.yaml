@@ -14,3 +14,5 @@ workspace:
   - packages/circuitry_flutter/example
   - packages/circuitry_devtools_extension
   - packages/circuitry_analyzer_plugin
+  - examples/dart_cli_notes
+  - examples/flutter_session_app
