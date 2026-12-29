@@ -15,6 +15,14 @@ final class AuthService([final String secret = 'default-secret']);
 
 final class UserService(final DatabaseService db);
 
+abstract interface class _UserStore {}
+
+final class _SqlUserStore(final DatabaseService db) implements _UserStore;
+
+abstract interface class _EmailAction implements CircuitAction {}
+
+final class _SmtpEmailAction(final DatabaseService db) implements _EmailAction;
+
 final class OrderService(final DatabaseService db, final CacheService cache);
 
 final class AppService(
@@ -150,8 +158,8 @@ void main() {
       );
     });
 
-    test('WireBuilder.to supports tagged output wire', () {
-      final wire = Wire.takes<DatabaseService>().to(
+    test('WireBuilder.toTagged supports tagged output wire', () {
+      final wire = Wire.takes<DatabaseService>().toTagged(
         UserService.new,
         tag: Role.admin,
       );
@@ -159,6 +167,18 @@ void main() {
       expect(wire.key, equals((UserService, Role.admin)));
       expect(wire.dependencies, equals([(DatabaseService, null)]));
     });
+
+    test(
+      'WireBuilder.to<Interface>() binds concrete subtype with one type arg',
+      () {
+        final wire = Wire.takes<DatabaseService>().to<_UserStore>(
+          (db) => _SqlUserStore(db),
+        );
+
+        expect(wire.key, equals((_UserStore, null)));
+        expect(wire, isA<Wire<_UserStore>>());
+      },
+    );
   });
 
   group('AsyncWireBuilder Accumulator Chaining', () {
@@ -198,8 +218,8 @@ void main() {
       expect(wire, isA<AsyncWire<OrderService>>());
     });
 
-    test('AsyncWireBuilder.to supports tagged output wire', () {
-      final wire = AsyncWire.takes<DatabaseService>().to(
+    test('AsyncWireBuilder.toTagged supports tagged output wire', () {
+      final wire = AsyncWire.takes<DatabaseService>().toTagged(
         (db) async => UserService(db),
         tag: Role.admin,
       );
@@ -207,6 +227,15 @@ void main() {
       expect(wire.key, equals((UserService, Role.admin)));
       expect(wire.dependencies, equals([(DatabaseService, null)]));
       expect(wire, isA<AsyncWire<UserService>>());
+    });
+
+    test('AsyncWireBuilder.to<Interface>() binds concrete subtype with one type arg', () {
+      final wire = AsyncWire.takes<DatabaseService>().to<_UserStore>(
+        (db) async => _SqlUserStore(db),
+      );
+
+      expect(wire.key, equals((_UserStore, null)));
+      expect(wire, isA<AsyncWire<_UserStore>>());
     });
   });
 
@@ -351,12 +380,20 @@ void main() {
       final wire =
           TriggerWire.takesTagged<DatabaseService, Environment>(
             Environment.prod,
-          ).to(
+          ).toTagged(
             (db) => SendEmailAction(db, AuthService()),
             tag: Environment.staging,
           );
       expect(wire.key, equals((SendEmailAction, Environment.staging)));
       expect(wire.dependencies, equals([(DatabaseService, Environment.prod)]));
+    });
+
+    test('TriggerWireBuilder.to<Interface>() binds concrete action subtype with one type arg', () {
+      final wire = TriggerWire.takes<DatabaseService>().to<_EmailAction>(
+        (db) => _SmtpEmailAction(db),
+      );
+      expect(wire.key, equals((_EmailAction, null)));
+      expect(wire, isA<TriggerWire<_EmailAction>>());
     });
 
     test('TriggerWire multi-dependency accumulator chaining', () {

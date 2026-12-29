@@ -375,11 +375,25 @@ final class WireBuilder<Acc>._(
 
   /// Completes the builder by defining the synchronous factory [create] receiving [Acc] dependencies.
   ///
-  /// Supply an optional [tag] to register a tagged singleton, and an optional [onDispose]
+  /// Uses a single type parameter [T] so callers can bind a concrete subtype to an interface
+  /// via `.to<MyInterface>(...)` without leaking a tag generic. For tagged outputs, use [toTagged].
+  ///
+  /// Supply an optional [onDispose] callback to handle resource teardown when the [Circuit] is disposed.
+  Wire<T> to<T>(T Function(Acc deps) create, {WireDisposer<T>? onDispose}) =>
+      ._(
+        key: (T, null),
+        dependencies: .unmodifiable(_dependencies),
+        create: (Circuit c) => create(_resolveDeps(c)),
+        onDispose: onDispose,
+      );
+
+  /// Completes the builder by defining a tagged synchronous factory [create] receiving [Acc] dependencies.
+  ///
+  /// Supply a required [tag] to register a tagged singleton, and an optional [onDispose]
   /// callback to handle resource teardown when the [Circuit] is disposed.
-  Wire<T> to<T, K extends Enum>(
+  Wire<T> toTagged<T, K extends Enum>(
     T Function(Acc deps) create, {
-    K? tag,
+    required K tag,
     WireDisposer<T>? onDispose,
   }) => ._(
     key: (T, tag),
@@ -398,7 +412,7 @@ final class WireBuilder<Acc>._(
 /// * 3 dependencies: `Acc = ((A, B), C)`
 /// * 4 dependencies: `Acc = (((A, B), C), D)`
 ///
-/// Call [to] to finalize the builder into an [AsyncWire<T>].
+/// Call [to] (or [toTagged]) to finalize the builder into an [AsyncWire<T>].
 ///
 /// ## Examples
 ///
@@ -436,11 +450,27 @@ final class AsyncWireBuilder<Acc>._(
 
   /// Completes the builder by defining the asynchronous factory [create] receiving [Acc] dependencies.
   ///
-  /// Supply an optional [tag] to register a tagged singleton, and an optional [onDispose]
-  /// callback to handle resource teardown when the [Circuit] is disposed.
-  AsyncWire<T> to<T, K extends Enum>(
+  /// Uses a single type parameter [T] so callers can bind a concrete subtype to an interface
+  /// via `.to<MyInterface>(...)` without leaking a tag generic. For tagged outputs, use [toTagged].
+  ///
+  /// Supply an optional [onDispose] callback to handle resource teardown when the [Circuit] is disposed.
+  AsyncWire<T> to<T>(
     Future<T> Function(Acc deps) create, {
-    K? tag,
+    WireDisposer<T>? onDispose,
+  }) => ._(
+    key: (T, null),
+    dependencies: .unmodifiable(_dependencies),
+    create: (Circuit c) => create(_resolveDeps(c)),
+    onDispose: onDispose,
+  );
+
+  /// Completes the builder by defining a tagged asynchronous factory [create] receiving [Acc] dependencies.
+  ///
+  /// Supply a required [tag] to register a tagged singleton, and an optional [onDispose]
+  /// callback to handle resource teardown when the [Circuit] is disposed.
+  AsyncWire<T> toTagged<T, K extends Enum>(
+    Future<T> Function(Acc deps) create, {
+    required K tag,
     WireDisposer<T>? onDispose,
   }) => ._(
     key: (T, tag),
@@ -546,13 +576,13 @@ final class TriggerWire<T extends CircuitAction>._({
   /// Starts building a trigger wire that depends on an untagged dependency of type [A].
   ///
   /// Returns a [TriggerWireBuilder] that can either chain additional dependencies or finalize
-  /// the trigger wire recipe using [TriggerWireBuilder.to].
+  /// the trigger wire recipe using [TriggerWireBuilder.to] or [TriggerWireBuilder.toTagged].
   static TriggerWireBuilder<A> takes<A>() => ._([(A, null)], (c) => c.get<A>());
 
   /// Starts building a trigger wire that depends on a tagged dependency of type [A] with [tag].
   ///
   /// Returns a [TriggerWireBuilder] that can either chain additional dependencies or finalize
-  /// the trigger wire recipe using [TriggerWireBuilder.to].
+  /// the trigger wire recipe using [TriggerWireBuilder.to] or [TriggerWireBuilder.toTagged].
   static TriggerWireBuilder<A> takesTagged<A, K extends Enum>(K tag) =>
       ._([(A, tag)], (c) => c.getTagged<A, K>(tag));
 
@@ -567,7 +597,7 @@ final class TriggerWire<T extends CircuitAction>._({
 /// Accumulator-based fluent builder for declaring dependencies of a [TriggerWire].
 ///
 /// Chained invocations of [takes] and [takesTagged] accumulate dependencies into strongly typed
-/// left-nested record tuples. Call [to] to finalize the builder into a [TriggerWire<T>],
+/// left-nested record tuples. Call [to] (or [toTagged]) to finalize the builder into a [TriggerWire<T>],
 /// where [T] is strictly constrained to implement [CircuitAction].
 final class TriggerWireBuilder<Acc>._(
   final List<WireKey> _dependencies,
@@ -588,12 +618,30 @@ final class TriggerWireBuilder<Acc>._(
 
   /// Completes the builder by defining the synchronous factory [create] receiving [Acc] dependencies.
   ///
+  /// Uses a single type parameter [T] so callers can bind a concrete subtype to an action
+  /// interface via `.to<MyActionInterface>(...)` without leaking a tag generic. For tagged
+  /// outputs, use [toTagged].
+  ///
   /// Enforces at compile time that [T] must implement [CircuitAction].
-  /// Supply an optional [tag] to register a tagged action, and an optional [onDispose]
-  /// callback to handle resource teardown when the [Circuit] is disposed.
-  TriggerWire<T> to<T extends CircuitAction, K extends Enum>(
+  /// Supply an optional [onDispose] callback to handle resource teardown when the [Circuit] is disposed.
+  TriggerWire<T> to<T extends CircuitAction>(
     T Function(Acc deps) create, {
-    K? tag,
+    WireDisposer<T>? onDispose,
+  }) => ._(
+    key: (T, null),
+    dependencies: .unmodifiable(_dependencies),
+    create: (Circuit c) => create(_resolveDeps(c)),
+    onDispose: onDispose,
+  );
+
+  /// Completes the builder by defining a tagged synchronous factory [create] receiving [Acc] dependencies.
+  ///
+  /// Enforces at compile time that [T] must implement [CircuitAction].
+  /// Supply a required [tag] to register a tagged action, and an optional [onDispose]
+  /// callback to handle resource teardown when the [Circuit] is disposed.
+  TriggerWire<T> toTagged<T extends CircuitAction, K extends Enum>(
+    T Function(Acc deps) create, {
+    required K tag,
     WireDisposer<T>? onDispose,
   }) => ._(
     key: (T, tag),

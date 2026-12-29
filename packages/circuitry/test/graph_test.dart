@@ -145,7 +145,7 @@ void main() {
       for (var i = 1; i < _ChainTag.values.length; i++) {
         wires.add(
           Wire.takesTagged<int, _ChainTag>(_ChainTag.values[i - 1])
-              .to((dep) => dep + 1, tag: _ChainTag.values[i]),
+              .toTagged((dep) => dep + 1, tag: _ChainTag.values[i]),
         );
       }
 

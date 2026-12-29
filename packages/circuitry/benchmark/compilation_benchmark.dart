@@ -59,7 +59,7 @@ List<CircuitWire> _generateDag(int size) {
     final tag = _IndexTag.values[i % _IndexTag.values.length];
     wires.add(
       Wire.takesTagged<String, _IndexTag>(depTag)
-          .to((dep) => 'node_${i}_from_$dep', tag: tag),
+          .toTagged((dep) => 'node_${i}_from_$dep', tag: tag),
     );
   }
 
@@ -69,7 +69,7 @@ List<CircuitWire> _generateDag(int size) {
     final tag = _IndexTag.values[i % _IndexTag.values.length];
     wires.add(
       TriggerWire.takesTagged<String, _IndexTag>(tag)
-          .to(_BenchmarkAction.new, tag: tag),
+          .toTagged(_BenchmarkAction.new, tag: tag),
     );
   }
 
@@ -92,34 +92,34 @@ List<CircuitWire> _generateDeepChain(int size) {
     wires.add(switch (i % 10) {
       0 => Wire.takesTagged<_Node9, _IndexTag>(
         prevTag,
-      ).to((_) => _Node0(), tag: tag),
+      ).toTagged((_) => _Node0(), tag: tag),
       1 => Wire.takesTagged<_Node0, _IndexTag>(
         prevTag,
-      ).to((_) => _Node1(), tag: tag),
+      ).toTagged((_) => _Node1(), tag: tag),
       2 => Wire.takesTagged<_Node1, _IndexTag>(
         prevTag,
-      ).to((_) => _Node2(), tag: tag),
+      ).toTagged((_) => _Node2(), tag: tag),
       3 => Wire.takesTagged<_Node2, _IndexTag>(
         prevTag,
-      ).to((_) => _Node3(), tag: tag),
+      ).toTagged((_) => _Node3(), tag: tag),
       4 => Wire.takesTagged<_Node3, _IndexTag>(
         prevTag,
-      ).to((_) => _Node4(), tag: tag),
+      ).toTagged((_) => _Node4(), tag: tag),
       5 => Wire.takesTagged<_Node4, _IndexTag>(
         prevTag,
-      ).to((_) => _Node5(), tag: tag),
+      ).toTagged((_) => _Node5(), tag: tag),
       6 => Wire.takesTagged<_Node5, _IndexTag>(
         prevTag,
-      ).to((_) => _Node6(), tag: tag),
+      ).toTagged((_) => _Node6(), tag: tag),
       7 => Wire.takesTagged<_Node6, _IndexTag>(
         prevTag,
-      ).to((_) => _Node7(), tag: tag),
+      ).toTagged((_) => _Node7(), tag: tag),
       8 => Wire.takesTagged<_Node7, _IndexTag>(
         prevTag,
-      ).to((_) => _Node8(), tag: tag),
+      ).toTagged((_) => _Node8(), tag: tag),
       _ => Wire.takesTagged<_Node8, _IndexTag>(
         prevTag,
-      ).to((_) => _Node9(), tag: tag),
+      ).toTagged((_) => _Node9(), tag: tag),
     });
   }
   return wires;
