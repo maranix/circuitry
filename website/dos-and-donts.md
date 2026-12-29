@@ -10,13 +10,13 @@ Keep the root circuit focused on shared app-wide dependencies (auth, networking,
 // ✅ Do: scope feature dependencies to the feature subtree
 CircuitProvider(
   tag: AppScope.global,
-  wires: [
+  wires: () => [
     Wire(() => ApiClient()),
   ],
   builder: (context, state) => AppShell(
     child: CircuitProvider(
       tag: AppScope.checkout,
-      wires: [
+      wires: () => [
         Wire(() => CheckoutRepository(CircuitProvider.of(context, tag: AppScope.global).get<ApiClient>())),
         TriggerWire.takes<CheckoutRepository>().to(PlaceOrderAction.new),
       ],
@@ -27,7 +27,7 @@ CircuitProvider(
 
 // ❌ Don't: register every feature's services and actions in one monolithic root circuit
 CircuitProvider(
-  wires: [
+  wires: () => [
     Wire(() => ApiClient()),
     Wire(() => CheckoutRepository(...)),
     Wire(() => ProfileRepository(...)),
@@ -95,7 +95,7 @@ Keep `builder` purely declarative. Trigger navigation, snackbars, or error loggi
 ```dart
 // ✅ Do: handle one-off side effects in listener
 CircuitProvider(
-  wires: [...],
+  wires: () => [...],
   listener: (context, state) {
     if (state case CircuitFailure(:final error)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -112,7 +112,7 @@ CircuitProvider(
 
 // ❌ Don't: call Navigator or ScaffoldMessenger inside builder
 CircuitProvider(
-  wires: [...],
+  wires: () => [...],
   builder: (context, state) {
     if (state is CircuitFailure) {
       ScaffoldMessenger.of(context).showSnackBar(...); // Triggers build-phase error
@@ -188,7 +188,7 @@ Register only crucial, app-wide async services in your global or root circuit so
 // ✅ Do: keep the root circuit fast and defer heavy async work to a feature circuit
 CircuitProvider(
   tag: AppScope.global,
-  wires: [
+  wires: () => [
     Wire(AuthConfig.new),
     AsyncWire.takes<AuthConfig>().to(SessionStore.open), // Crucial app-wide service
   ],
@@ -202,7 +202,7 @@ CircuitProvider(
 // Inside the feature that actually needs the heavy service:
 CircuitProvider(
   tag: AppScope.analytics,
-  wires: [
+  wires: () => [
     AsyncWire(() async => await HeavyAnalyticsEngine.warmUp()),
   ],
   builder: (context, state) => switch (state) {
@@ -214,7 +214,7 @@ CircuitProvider(
 
 // ❌ Don't: block app startup with slow, feature-only async services in the root circuit
 CircuitProvider(
-  wires: [
+  wires: () => [
     AsyncWire.takes<AuthConfig>().to(SessionStore.open),
     AsyncWire(() async => await HeavyAnalyticsEngine.warmUp()), // Delays entire app launch
     AsyncWire(() async => await SearchIndex.buildFromDisk()),     // Blocks splash screen

@@ -28,7 +28,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return CircuitProvider(
-      wires: [
+      wires: () => [
         Wire(() => const DatabaseConfig('app.db')),
         AsyncWire.takes<DatabaseConfig>().to(
           DatabaseService.open,
@@ -71,7 +71,7 @@ Pass `listener` to `CircuitProvider` for one-off side effects (snackbars, naviga
 
 ```dart
 CircuitProvider(
-  wires: [...],
+  wires: () => [...],
   listener: (context, state) {
     if (state case CircuitFailure(:final error)) {
       // Show error snackbar or report telemetry
@@ -91,7 +91,7 @@ enum AppScope { global, feature }
 // Root provider
 CircuitProvider(
   tag: AppScope.global,
-  wires: [...],
+  wires: () => [...],
   builder: (context, state) => ...,
 )
 

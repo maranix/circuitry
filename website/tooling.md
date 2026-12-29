@@ -15,7 +15,7 @@ plugins:
 
 All four rules are enabled by default as warnings:
 
-- **`circuitry_duplicate_wire`**: Flags duplicate `(Type, Enum?)` keys in static `Circuit.build([...])` or `CircuitProvider(wires: [...])` lists.
+- **`circuitry_duplicate_wire`**: Flags duplicate `(Type, Enum?)` keys in static `Circuit.build([...])` or `CircuitProvider(wires: () => [...])` lists (including single-return block bodies).
 - **`circuitry_missing_wire`**: Catches missing `.takes<T>()` / `.takesTagged<T, K>()` dependencies in static wire lists (skips lists with spread operators or non-wire expressions).
 - **`circuitry_prefer_trigger_wire`**: Enforces `TriggerWire` for classes implementing `CircuitAction`.
 - **`circuitry_avoid_async_in_wire`**: Warns when a synchronous `Wire` returns a `Future<T>`.
