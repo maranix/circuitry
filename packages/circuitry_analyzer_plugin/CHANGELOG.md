@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Features
+- Recognize function-expression and single-return block-body wire builders in `CircuitProvider(wires: () => [...])`.
+- Recognize `.toTagged(..., tag: ...)` alongside `.to(...)` when extracting wire keys and dependencies.
+
 ## 0.1.0
 
 Initial release of `circuitry_analyzer_plugin`: the first-party Dart Analysis Server plugin for Circuitry.

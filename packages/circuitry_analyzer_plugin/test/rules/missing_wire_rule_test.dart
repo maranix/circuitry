@@ -283,7 +283,7 @@ class UserService {
 
 void test() {
   CircuitProvider(
-    wires: [
+    wires: () => [
       Wire.takes<DatabaseService>().to((db) => UserService(db)),
     ],
   );
@@ -291,7 +291,7 @@ void test() {
 ''',
       [
         lint(
-          205,
+          211,
           17,
           messageContainsAll: [
             "key 'DatabaseService'",

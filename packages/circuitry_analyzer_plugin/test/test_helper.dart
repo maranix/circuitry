@@ -6,7 +6,11 @@ void addCircuitryPackageStubs(AnalysisRuleTest test) {
 abstract class CircuitAction {}
 
 class Circuit {
-  static Future<Circuit> build(List<Object?> wires, {String? debugTag}) async => Circuit._();
+  static Future<Circuit> build(
+    List<Object?> wires, {
+    List<Object?> overrides = const [],
+    String? debugTag,
+  }) async => Circuit._();
   Circuit._();
 }
 
@@ -37,21 +41,24 @@ class WireBuilder<Acc> {
   WireBuilder._();
   WireBuilder<(Acc, Next)> takes<Next>() => WireBuilder._();
   WireBuilder<(Acc, Next)> takesTagged<Next, K extends Enum>(K tag) => WireBuilder._();
-  Wire<T> to<T>(T Function(Acc) create, {Enum? tag}) => Wire(() => create(null as Acc));
+  Wire<T> to<T>(T Function(Acc) create) => Wire(() => create(null as Acc));
+  Wire<T> toTagged<T, K extends Enum>(T Function(Acc) create, {required K tag}) => Wire(() => create(null as Acc));
 }
 
 class AsyncWireBuilder<Acc> {
   AsyncWireBuilder._();
   AsyncWireBuilder<(Acc, Next)> takes<Next>() => AsyncWireBuilder._();
   AsyncWireBuilder<(Acc, Next)> takesTagged<Next, K extends Enum>(K tag) => AsyncWireBuilder._();
-  AsyncWire<T> to<T>(Future<T> Function(Acc) create, {Enum? tag}) => AsyncWire(() => create(null as Acc));
+  AsyncWire<T> to<T>(Future<T> Function(Acc) create) => AsyncWire(() => create(null as Acc));
+  AsyncWire<T> toTagged<T, K extends Enum>(Future<T> Function(Acc) create, {required K tag}) => AsyncWire(() => create(null as Acc));
 }
 
 class TriggerWireBuilder<Acc> {
   TriggerWireBuilder._();
   TriggerWireBuilder<(Acc, Next)> takes<Next>() => TriggerWireBuilder._();
   TriggerWireBuilder<(Acc, Next)> takesTagged<Next, K extends Enum>(K tag) => TriggerWireBuilder._();
-  TriggerWire<T> to<T extends CircuitAction>(T Function(Acc) create, {Enum? tag}) => TriggerWire(() => create(null as Acc));
+  TriggerWire<T> to<T extends CircuitAction>(T Function(Acc) create) => TriggerWire(() => create(null as Acc));
+  TriggerWire<T> toTagged<T extends CircuitAction, K extends Enum>(T Function(Acc) create, {required K tag}) => TriggerWire(() => create(null as Acc));
 }
 ''');
 
@@ -62,7 +69,10 @@ import 'package:circuitry/circuitry.dart';
 export 'package:circuitry/circuitry.dart';
 
 class CircuitProvider {
-  CircuitProvider({required List<Object?> wires});
+  CircuitProvider({
+    required List<Object?> Function() wires,
+    List<Object?> Function()? overrides,
+  });
 }
 ''',
   );

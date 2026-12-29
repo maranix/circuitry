@@ -40,7 +40,7 @@ Once added, the Dart Analysis Server automatically activates the plugin across y
 > **Note on Cycle Detection:** This plugin does **not** perform static cycle detection. Circular dependencies are detected at runtime during `Circuit.build(wires)` / `CircuitGraph.compile()`, which throws `CircularDependencyException` with the exact cycle path.
 
 ### 1. `circuitry_duplicate_wire` (Warning)
-Flags duplicate wire keys `(Type, Enum?)` defined within the same `Circuit.build([...])` or `CircuitProvider(wires: [...])` static list.
+Flags duplicate wire keys `(Type, Enum?)` defined within the same `Circuit.build([...])` or `CircuitProvider(wires: () => [...])` static list.
 
 #### ❌ Bad
 ```dart

@@ -218,8 +218,8 @@ WireDeclarationInfo? extractWireDeclaration(Expression expr) {
       }
     }
 
-    // Sub-case 2c: Fluent builder chain ending in `.to(...)`
-    if (methodName == 'to') {
+    // Sub-case 2c: Fluent builder chain ending in `.to(...)` or `.toTagged(...)`
+    if (methodName == 'to' || methodName == 'toTagged') {
       var target = expr.target;
       final dependencies = <WireDependencyInfo>[];
 
@@ -269,9 +269,9 @@ WireDeclarationInfo? extractWireDeclaration(Expression expr) {
         final outputType = extractOutputType(expr, expr.typeArguments);
         if (outputType == null) return null;
 
-        final tag = extractTagString(
-          extractNamedArgument(expr.argumentList, 'tag'),
-        );
+        final tag = methodName == 'toTagged'
+            ? extractTagString(extractNamedArgument(expr.argumentList, 'tag'))
+            : null;
         final factoryExpression = extractPositionalArgument(expr.argumentList);
 
         return WireDeclarationInfo(
@@ -359,8 +359,27 @@ ListLiteral? extractCircuitWiresList(AstNode node) {
         targetElement?.name ?? node.constructorName.type.name.lexeme;
 
     if (typeName == 'CircuitProvider') {
-      final namedWires = extractNamedArgument(node.argumentList, 'wires');
-      if (namedWires is ListLiteral) return namedWires;
+      return _unwrapWiresList(extractNamedArgument(node.argumentList, 'wires'));
+    }
+  }
+  return null;
+}
+
+ListLiteral? _unwrapWiresList(Expression? expression) {
+  if (expression is ListLiteral) return expression;
+  if (expression is FunctionExpression) {
+    final body = expression.body;
+    if (body is ExpressionFunctionBody) {
+      final expr = body.expression;
+      if (expr is ListLiteral) return expr;
+    } else if (body is BlockFunctionBody) {
+      final statements = body.block.statements;
+      if (statements.length == 1) {
+        final stmt = statements.single;
+        if (stmt is ReturnStatement && stmt.expression is ListLiteral) {
+          return stmt.expression as ListLiteral;
+        }
+      }
     }
   }
   return null;

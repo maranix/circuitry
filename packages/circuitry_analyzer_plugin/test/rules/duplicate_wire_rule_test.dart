@@ -103,7 +103,7 @@ class ServiceA {}
 
 void test() {
   CircuitProvider(
-    wires: [
+    wires: () => [
       Wire(() => ServiceA()),
       Wire(() => ServiceA()),
     ],
@@ -111,7 +111,36 @@ void test() {
 }
 ''',
       [
-        lint(161, 22, messageContainsAll: ["key 'ServiceA'"]),
+        lint(167, 22, messageContainsAll: ["key 'ServiceA'"]),
+      ],
+    );
+  }
+
+  Future<void> test_circuit_provider_block_body_duplicate_toTagged() async {
+    await assertDiagnostics(
+      r'''
+import 'package:circuitry_flutter/circuitry_flutter.dart';
+
+enum Env { dev }
+class Config {}
+class ServiceA {
+  ServiceA(Config c);
+}
+
+void test() {
+  CircuitProvider(
+    wires: () {
+      return [
+        Wire.tag(() => Config(), tag: Env.dev),
+        Wire.takesTagged<Config, Env>(Env.dev).toTagged((c) => ServiceA(c), tag: Env.dev),
+        Wire.takesTagged<Config, Env>(Env.dev).toTagged((c) => ServiceA(c), tag: Env.dev),
+      ];
+    },
+  );
+}
+''',
+      [
+        lint(346, 81, messageContainsAll: ["key '(ServiceA, Env.dev)'"]),
       ],
     );
   }
