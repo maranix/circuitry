@@ -25,7 +25,7 @@ typedef CircuitDependencyWidgetBuilder<T> = Widget Function(
 ///
 /// ```dart
 /// CircuitBuilder<UserService>(
-///   builder: (context, userService) => Text('User: ${userService.name}'),
+///   builder: (context, userService) => Text('User: ${userService.currentUser}'),
 /// );
 /// ```
 ///

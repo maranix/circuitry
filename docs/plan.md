@@ -4,6 +4,10 @@
 
 ## Done this release
 
+- Deprecate `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` in favor of `CircuitRegistry.instance.registerVmServiceExtensions()` / `unregisterVmServiceExtensions()`, fixing the `dev_dependencies` import trap and documenting pure-Dart `assert` and Flutter `kDebugMode` guards across READMEs, `website/`, and `docs/`.
+- Re-run retrieval and compilation benchmarks in AOT mode (`dart compile exe`), updating root `README.md` with measured latency, throughput, and host environment context.
+- Align Quickstart continuity (`DatabaseService.open`, `UserService.currentUser`) and clarify that static cycle detection is runtime-only (`Circuit.build(wires)`) across READMEs, `website/`, and `docs/architecture.md`.
+
 - Replace per-level wire filtering in `CircuitGraph.compile()` with a single-pass level bucket, making compilation O(V + E) for deep graphs (~28x faster for a 1,000-node chain), and make the compilation benchmark generate genuinely multi-wave DAGs plus a deep-chain case.
 - Build a single descriptor snapshot in `CircuitIntrospection.toJson()` and precompute topological sort labels.
 - Emit `circuit_failed` telemetry before disposing a failed circuit so the event is not dropped during unregistration.

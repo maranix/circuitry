@@ -166,14 +166,14 @@ When wiring a zero-argument or single-dependency constructor (or factory functio
 // ✅ Do: pass constructor or function tear-offs directly
 final wires = [
   Wire(ApiClient.new),
-  AsyncWire.takes<DatabaseConfig>().to(DatabaseManager.open),
+  AsyncWire.takes<DatabaseConfig>().to(DatabaseService.open),
   Wire.takes<DatabaseService>().to(UserService.new),
 ];
 
 // ❌ Don't: wrap tear-off-compatible constructors in redundant lambdas
 final verboseWires = [
   Wire(() => ApiClient()),
-  AsyncWire.takes<DatabaseConfig>().to((config) => DatabaseManager.open(config)),
+  AsyncWire.takes<DatabaseConfig>().to((config) => DatabaseService.open(config)),
   Wire.takes<DatabaseService>().to((db) => UserService(db)),
 ];
 ```

@@ -24,10 +24,15 @@ enum Environment { dev, prod }
 final class const DatabaseConfig(final String path);
 
 final class DatabaseService(final DatabaseConfig config) {
+  static Future<DatabaseService> open(DatabaseConfig config) async =>
+      DatabaseService(config);
+
   Future<void> close() async {}
 }
 
-final class UserService(final DatabaseService db);
+final class UserService(final DatabaseService db) {
+  String get currentUser => 'Alice';
+}
 
 final class SendEmailAction implements CircuitAction {
   final UserService user;
@@ -45,7 +50,7 @@ void main() async {
 
     // Asynchronous wire with disposal hook
     AsyncWire.takesTagged<DatabaseConfig, Environment>(Environment.prod).to(
-      (config) async => DatabaseService(config),
+      DatabaseService.open,
       onDispose: (service) => service.close(),
     ),
 

@@ -26,7 +26,7 @@
 ## Features
 
 - **Zero-Codegen & Reflection-Free**: Pure modern Dart 3.14+ utilizing primary constructors, pattern matching, and record tuples `(Type, Enum?)` as wire keys.
-- **DAG Static Validation**: Validates the dependency graph during `Circuit.build(wires)`:
+- **DAG Validation**: Validates the dependency graph at runtime during `Circuit.build(wires)` before instantiation:
   - Detects duplicate wire keys (`DuplicateWireException`)
   - Identifies missing dependencies (`MissingWireException`)
   - Detects dependency cycles with exact cycle paths (`CircularDependencyException`)
@@ -36,7 +36,7 @@
 - **Dot-Shorthand Tagging**: Supports tagged dependencies with Dart enum dot-shorthands (e.g. `tag: .prod`, `tag: .fast`), enabling multiple distinct singletons of the same generic Dart type without collisions.
 - **Reverse Topological Wave Disposal**: Idempotent teardown in reverse dependency waves (`leaves -> roots`), running parallel asynchronous `onDispose` callbacks and aggregating errors into `DisposalException`.
 - **On-Demand Introspection & Exporters**: Query direct and transitive dependents (`circuit.inspect().dependentsOf(key)`), inspect topological waves, and generate Mermaid diagrams (`toMermaid()`) or JSON schemas (`toJson()`). Fully tree-shaken in release builds when unused.
-- **DevTools Integration & Universal Extension Host**: Ambient `CircuitRegistry` tracks containers in debug mode and exposes VM Service endpoints (`ext.circuitry.getCircuits`, `ext.circuitry.getCircuitGraph`, `ext.circuitry.forceResolveWire`). In profile and release modes, registry tracking and `debugTag` are complete no-ops and tree-shaken with zero runtime or memory overhead. Preconfigured DevTools extension provides auto-discovery across CLI, backend, and Flutter apps.
+- **DevTools Integration & Universal Extension Host**: Ambient `CircuitRegistry` tracks containers in debug mode and exposes VM Service endpoints (`ext.circuitry.getCircuits`, `ext.circuitry.getCircuitGraph`, `ext.circuitry.forceResolveWire`) when explicitly enabled via `CircuitRegistry.instance.registerVmServiceExtensions()`. In profile and release modes, registry tracking and `debugTag` are complete no-ops and tree-shaken with zero runtime or memory overhead. Preconfigured DevTools extension provides auto-discovery across CLI, backend, and Flutter apps.
 
 ---
 
@@ -138,24 +138,23 @@ To keep `circuitry` ultra-lightweight (~28 KB), the interactive visualizer is di
 
 ### Opt-in Setup
 
-1. Add `circuitry_devtools_extension` to your `dev_dependencies`:
+1. Add `circuitry_devtools_extension` to your `dev_dependencies` so DevTools discovers `extension/devtools/config.yaml` automatically:
 ```yaml
 dev_dependencies:
-  circuitry_devtools_extension: ^0.2.0
+  circuitry_devtools_extension: ^0.5.2
 ```
 
-2. Register the extension in your application entry point during debug mode:
+2. Enable the VM Service extensions in debug mode directly from `package:circuitry/circuitry.dart` (do **not** import `circuitry_devtools_extension` inside `lib/`, which triggers `depend_on_referenced_packages`):
 ```dart
 import 'package:circuitry/circuitry.dart';
-import 'package:circuitry_devtools_extension/circuitry_devtools_extension.dart';
 
 void main() async {
   assert(() {
-    registerCircuitryDevToolsExtension();
+    CircuitRegistry.instance.registerVmServiceExtensions();
     return true;
   }());
 
-  final circuit = await Circuit.build([...]);
+  final circuit = await Circuit.build([/* ... */], debugTag: 'main_circuit');
   // ...
 }
 ```
@@ -169,14 +168,14 @@ In profile and release modes, DevTools VM Service extensions and ambient trackin
 
 ## Analyzer Plugin
 
-For real-time edit-time DAG validation and best practice warnings inside your IDE and `dart analyze`, add [`circuitry_analyzer_plugin`](https://pub.dev/packages/circuitry_analyzer_plugin) to your `analysis_options.yaml`:
+For real-time edit-time validation and best practice warnings inside your IDE and `dart analyze`, add [`circuitry_analyzer_plugin`](https://pub.dev/packages/circuitry_analyzer_plugin) to your `analysis_options.yaml`:
 
 ```yaml
 plugins:
   circuitry_analyzer_plugin: ^0.1.0
 ```
 
-All four warning rules (`circuitry_duplicate_wire`, `circuitry_missing_wire`, `circuitry_prefer_trigger_wire`, and `circuitry_avoid_async_in_wire`) are enabled by default with zero extra configuration.
+All four warning rules (`circuitry_duplicate_wire`, `circuitry_missing_wire`, `circuitry_prefer_trigger_wire`, and `circuitry_avoid_async_in_wire`) are enabled by default with zero extra configuration. Circular dependency detection runs at runtime during `Circuit.build(wires)`.
 
 ---
 

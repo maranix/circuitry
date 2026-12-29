@@ -187,7 +187,7 @@ flowchart TD
 - Untagged dependencies use `(T, null)`.
 - Tagged dependencies constrain tags to enum values (`(T, K)` where `K extends Enum`).
 - Enables Dart dot-shorthands (e.g. `tag: .prod`, `tag: .fast`) and allows multiple distinct registrations of the same generic Dart type without collisions.
-- **Type-Indexed Fast Path**: To eliminate record tuple allocation overhead on hot paths, `Circuit` maintains an internal `Map<Type, Object?> _untaggedInstances` fast-path index alongside `_instances`. Calls to `circuit.get<T>()` query `_untaggedInstances[T]` directly in a single hash lookup with zero record allocations, delivering >30M ops/sec with ~30 ns lookup latency. Tagged queries (`getTagged<T, K>(tag)`) delegate directly to `_getByKey((T, tag))` which performs single-hash lookup assignment on `_instances[key]`.
+- **Type-Indexed Fast Path**: To eliminate record tuple allocation overhead on hot paths, `Circuit` maintains an internal `Map<Type, Object?> _untaggedInstances` fast-path index alongside `_instances`. Calls to `circuit.get<T>()` query `_untaggedInstances[T]` directly in a single hash lookup with zero record allocations, delivering >55M ops/sec (~16–18 ns net latency in AOT builds; see `README.md` for full environment specs). Tagged queries (`getTagged<T, K>(tag)`) delegate directly to `_getByKey((T, tag))` which performs single-hash lookup assignment on `_instances[key]`.
 
 ### 5. Declarative Wire Recipes (`CircuitWire`, `Wire<T>`, `AsyncWire<T>`, `TriggerWire<T extends CircuitAction>`)
 - `Wire<T>`: Synchronous lazy singletons, constructed on first read or when required by an `AsyncWire` during build.
@@ -226,7 +226,7 @@ flowchart TD
 ### 10. DevTools Extension UI: Interactive DAG Visualizer & Wave Waterfall Profiler (Issue #5)
 - Published as an optional opt-in companion package `circuitry_devtools_extension` (added under `dev_dependencies`).
 - Contains the compiled Flutter Web extension bundle in `packages/circuitry_devtools_extension/extension/devtools/` and `config.yaml` so DevTools loads the extension tab seamlessly only when developers opt into it.
-- Exposes `registerCircuitryDevToolsExtension()` and `unregisterCircuitryDevToolsExtension()` (or `CircuitryDevTools.register()` / `CircuitryDevTools.unregister()`) for explicit opt-in enablement in application entry points (`main()`).
+- Apps enable VM Service extensions directly via `CircuitRegistry.instance.registerVmServiceExtensions()` from `package:circuitry/circuitry.dart` (re-exported by `circuitry_flutter`) to avoid importing a `dev_dependency` from `lib/`. The legacy `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` helpers remain in `packages/circuitry_devtools_extension` as `@Deprecated` thin wrappers around `CircuitRegistry.instance`.
 - Implemented using `package:devtools_extensions` and `package:devtools_app_shared`.
 - Decouples UI rendering from the VM Service transport via the `CircuitryServiceClient` interface, with `VmCircuitryServiceClient` communicating over Dart VM Service protocol and `MockCircuitryServiceClient` providing offline testing and preview capabilities.
 - **Circuit Navigator:** Multi-scope sidebar listing detected containers with tag badges (`[tag: AppScope.global]`), lifecycle state badges (`Ready`, `Building`, `Failed`, `Disposed`), and wire initialization counters.
@@ -256,6 +256,7 @@ flowchart TD
   2. `circuitry_missing_wire`: Statically validates that every dependency declared via `.takes<T>()` / `.takesTagged<T, K>()` is fulfilled by another wire in the same static wire list. Safely skips lists with spread elements (`...wires`) or dynamic variables to prevent false positives.
   3. `circuitry_prefer_trigger_wire`: Enforces compile-time blueprint conformance by warning when a class implementing `CircuitAction` is registered via `Wire` or `AsyncWire` instead of `TriggerWire`.
   4. `circuitry_avoid_async_in_wire`: Warns when a synchronous `Wire(...)` factory returns a `Future<T>`, directing developers to use `AsyncWire<T>`.
+- **Runtime-Only Cycle Detection:** Circular dependency detection is not performed statically by the analyzer plugin; cycles are detected at runtime during `Circuit.build(wires)` / `CircuitGraph.compile()` (throwing `CircularDependencyException`).
 - **Hermetic Testing:** Verified with `package:analyzer_testing` (`AnalysisRuleTest`) and `package:test_reflective_loader`, providing fast unit test coverage without external processes.
 
 ---

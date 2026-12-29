@@ -23,32 +23,14 @@
 | --- | --- | --- |
 | [`circuitry`](packages/circuitry) | [![pub](https://img.shields.io/pub/v/circuitry.svg)](https://pub.dev/packages/circuitry) | Pure Dart dependency injection engine (~28 KB). Zero Flutter dependencies; runs on CLI, server, web, and mobile. |
 | [`circuitry_flutter`](packages/circuitry_flutter) | [![pub](https://img.shields.io/pub/v/circuitry_flutter.svg)](https://pub.dev/packages/circuitry_flutter) | Flutter bridge with `CircuitProvider`, `CircuitBuilder`, `InheritedWidget` scoping, `CircuitState` matching, and unmount disposal. |
-| [`circuitry_devtools_extension`](packages/circuitry_devtools_extension) | [![pub](https://img.shields.io/pub/v/circuitry_devtools_extension.svg)](https://pub.dev/packages/circuitry_devtools_extension) | Optional opt-in DevTools companion package (`dev_dependencies`). Interactive DAG canvas, wave waterfall profiler, and live wire inspector. |
-| [`circuitry_analyzer_plugin`](packages/circuitry_analyzer_plugin) | [![pub](https://img.shields.io/pub/v/circuitry_analyzer_plugin.svg)](https://pub.dev/packages/circuitry_analyzer_plugin) | First-party Dart Analysis Server plugin. Zero-config, default-enabled static DAG validation, duplicate key checks, and action blueprint lints. |
+| [`circuitry_devtools_extension`](packages/circuitry_devtools_extension) | [![pub](https://img.shields.io/pub/v/circuitry_devtools_extension.svg)](https://pub.dev/packages/circuitry_devtools_extension) | Optional opt-in DevTools extension UI (`dev_dependencies`, auto-discovered via `config.yaml`). Interactive DAG canvas, wave waterfall profiler, and live wire inspector. |
+| [`circuitry_analyzer_plugin`](packages/circuitry_analyzer_plugin) | [![pub](https://img.shields.io/pub/v/circuitry_analyzer_plugin.svg)](https://pub.dev/packages/circuitry_analyzer_plugin) | First-party Dart Analysis Server plugin. Zero-config, default-enabled duplicate key, missing wire, action blueprint, and async-factory lints. |
 
 ---
 
 ## Architecture Overview
 
 ![Circuitry Architecture](https://raw.githubusercontent.com/maranix/circuitry/main/assets/circuitry_architecture.png)
-
----
-
-## Architectural Principles
-
-1. **Zero Codegen & Pure Dart 3.14+**: No `build_runner`, code generation steps, or reflection. Fully leverages Dart 3.14+ primary constructors, switch expressions, and record tuple keys `(Type, Enum?)`.
-2. **DAG Static Validation**: Validates the dependency graph during `Circuit.build(wires)` before creating singletons:
-   - Duplicate wire keys throw `DuplicateWireException`
-   - Missing dependencies throw `MissingWireException`
-   - Cycles throw `CircularDependencyException` with exact cycle paths
-3. **Parallel Topological Wave Resolution**: Asynchronous singletons (`AsyncWire<T>`) resolve concurrently wave-by-wave using `Future.wait` with fail-fast semantics (`eagerError: true`). Immediately rolls back and disposes partially created instances in reverse topological order if any wave fails.
-4. **Type-Safe Accumulator Chaining & Action Blueprints**: Chain dependencies with `.takes<A>()` and `.takesTagged<B, K>(tag)` producing strongly-typed accumulators. Support direct tear-offs (`.to(UserService.new)`) or destructuring for multi-dependencies. Dedicated `TriggerWire<T extends CircuitAction>` enforces compile-time blueprint conformance for callable actions, evaluated lazily and retained for zero-churn invocations.
-5. **Reverse Topological Wave Disposal**: Idempotent teardown in reverse dependency waves (`leaves -> roots`), awaiting asynchronous `onDispose` callbacks concurrently and aggregating errors into `DisposalException`.
-6. **Flutter Lifecycle Integration & Scoped Registries**: `CircuitProvider` manages async build lifecycles, didUpdateWidget monotonic compilation epoch race prevention, unmount teardown, and ambient `Map<Enum, Circuit>` scoping for nested tagged providers with **O(1)** retrieval (`CircuitProvider.of(context, tag: Scope.global)`). `CircuitBuilder<T>` localizes dependency consumption to leaf widgets without broad screen rebuilds.
-7. **On-Demand Introspection & Exporters**: `circuit.inspect()` provides on-demand DAG inspection (`dependentsOf`, `dependenciesOf`, `topologicalOrder`), valid Mermaid flowchart generation (`toMermaid()`), and structured JSON serialization (`toJson()`), fully tree-shaken in release builds when unused.
-8. **DevTools Integration & Ambient Registry**: Ambient `CircuitRegistry` tracks containers in debug mode, exposing VM Service endpoints (`ext.circuitry.getCircuits`, `ext.circuitry.getCircuitGraph`, `ext.circuitry.forceResolveWire`) and streaming lifecycle events via `developer.postEvent`. In profile and release modes, `CircuitRegistry`, its properties, and `debugTag` are complete no-ops and tree-shaken with zero runtime or memory overhead.
-9. **Interactive DevTools Extension UI & Opt-In Companion**: The 15 MB compiled DevTools extension is published as a dedicated, opt-in `dev_dependency` package (`circuitry_devtools_extension`). This keeps `circuitry` ultra-lightweight (~28 KB). Developers opt into DevTools inspection by adding `circuitry_devtools_extension` to `dev_dependencies` and calling `registerCircuitryDevToolsExtension()` in `main()`, unlocking the interactive DAG canvas, horizontal topological waves, wave waterfall profiler, and on-demand singleton initialization.
-10. **Shift-Left Static Analysis**: `circuitry_analyzer_plugin` runs inside Dart's native Analysis Server isolate, validating DAG dependencies, detecting duplicate keys, enforcing `TriggerWire` for actions, and catching async factory errors at edit time in your IDE and CI without third-party daemons or wrappers.
 
 ---
 
@@ -70,10 +52,15 @@ enum Environment { dev, prod }
 final class const DatabaseConfig(final String path);
 
 final class DatabaseService(final DatabaseConfig config) {
+  static Future<DatabaseService> open(DatabaseConfig config) async =>
+      DatabaseService(config);
+
   Future<void> close() async {}
 }
 
-final class UserService(final DatabaseService db);
+final class UserService(final DatabaseService db) {
+  String get currentUser => 'Alice';
+}
 
 /// Actions implement the CircuitAction blueprint marker interface.
 final class SendEmailAction implements CircuitAction {
@@ -99,7 +86,7 @@ void main() async {
 
       // Asynchronous wire depending on tagged config with disposal hook
       AsyncWire.takesTagged<DatabaseConfig, Environment>(Environment.prod).to(
-        (config) async => DatabaseService(config),
+        DatabaseService.open,
         onDispose: (service) => service.close(),
       ),
 
@@ -112,7 +99,7 @@ void main() async {
     debugTag: 'main_circuit',
   );
 
-  // Synchronous O(1) instance retrieval (< 20 ns)
+  // Synchronous O(1) instance retrieval (~15–18 ns net in AOT)
   final userService = circuit.get<UserService>();
 
   // Tagged dependency retrieval
@@ -137,6 +124,8 @@ flutter pub add circuitry_flutter
 ```
 
 #### Application Composition with `CircuitProvider` & `CircuitBuilder`
+Reuses `DatabaseConfig`, `DatabaseService`, and `UserService` from Quickstart #1:
+
 ```dart
 import 'package:circuitry_flutter/circuitry_flutter.dart';
 import 'package:flutter/widgets.dart';
@@ -151,7 +140,10 @@ class MyApp extends StatelessWidget {
     return CircuitProvider(
       wires: [
         Wire(() => const DatabaseConfig('app.db')),
-        AsyncWire.takes<DatabaseConfig>().to(DatabaseManager.open),
+        AsyncWire.takes<DatabaseConfig>().to(
+          DatabaseService.open,
+          onDispose: (service) => service.close(),
+        ),
         Wire.takes<DatabaseService>().to(UserService.new),
       ],
       builder: (context, state) => switch (state) {
@@ -171,7 +163,7 @@ class MainScreen extends StatelessWidget {
     return Center(
       // Localized leaf read: rebuilds only this widget, not the whole screen
       child: CircuitBuilder<UserService>(
-        builder: (context, user) => Text('Welcome, ${user.name}'),
+        builder: (context, user) => Text('Welcome, ${user.currentUser}'),
       ),
     );
   }
@@ -180,57 +172,95 @@ class MainScreen extends StatelessWidget {
 
 ---
 
+## Architectural Principles
+
+- **Zero Codegen on Dart 3.14+**: No `build_runner` or reflection—uses primary constructors, switch expressions, and `(Type, Enum?)` record tuple keys with a type-indexed fast path for untagged `circuit.get<T>()` lookups.
+- **DAG Validation & Runtime Cycle Detection**: `Circuit.build(wires)` validates the graph before instantiating singletons—throwing `DuplicateWireException`, `MissingWireException`, or `CircularDependencyException` (with exact cycle paths).
+- **Parallel Wave Resolution & Reverse-Wave Disposal**: `AsyncWire<T>` resolves concurrently wave-by-wave via `Future.wait(eagerError: true)` with immediate rollback on failure; `circuit.dispose()` tears down active instances in reverse topological order (`leaves -> roots`), aggregating errors into `DisposalException`.
+- **Type-Safe Chaining & Action Blueprints**: Chain dependencies with `.takes<A>()` / `.takesTagged<B, K>(tag)` and constructor tear-offs (`.to(UserService.new)`). `TriggerWire<T extends CircuitAction>` lazily evaluates and retains callable action singletons for zero-churn invocations.
+- **Scoped Flutter Integration**: `CircuitProvider` manages async build lifecycles, `didUpdateWidget` epoch race prevention, unmount disposal, and O(1) tagged ancestor lookups (`Map<Enum, Circuit>`). `CircuitBuilder<T>` localizes dependency reads to leaf widgets.
+- **Zero-Overhead Introspection, DevTools & Static Analysis**: On-demand `circuit.inspect()` (`dependentsOf`, `dependenciesOf`, `topologicalOrder`, `toMermaid()`, `toJson()`) tree-shakes away when unused. Debug-only `CircuitRegistry` exposes VM Service endpoints (`ext.circuitry.*`) with zero overhead in profile/release, paired with the opt-in `circuitry_devtools_extension` UI bundle (`dev_dependencies`). `circuitry_analyzer_plugin` shifts duplicate key, missing wire, `CircuitAction`, and async-`Wire` checks to edit time (cycle detection remains runtime-only).
+
+---
+
 ## Performance Benchmarks
 
-Circuitry includes a reproducible, micro-benchmarking suite calibrated against empty-loop baselines:
+Circuitry includes a reproducible micro-benchmarking suite calibrated against empty-loop baselines. AOT compilation (`dart compile exe`) is preferred to match release builds:
 
 ```bash
-# Run hot-path retrieval benchmarks
-cd packages/circuitry && dart run benchmark/retrieval_benchmark.dart
+# Compile and run hot-path retrieval benchmarks (AOT)
+cd packages/circuitry
+dart compile exe benchmark/retrieval_benchmark.dart -o /tmp/retrieval_bench && /tmp/retrieval_bench
 
-# Run DAG compilation and static validation benchmarks
-cd packages/circuitry && dart run benchmark/compilation_benchmark.dart
+# Compile and run DAG compilation benchmarks (AOT)
+dart compile exe benchmark/compilation_benchmark.dart -o /tmp/compilation_bench && /tmp/compilation_bench
 ```
+
+*(You can also run in JIT mode with `dart run benchmark/retrieval_benchmark.dart` and `dart run benchmark/compilation_benchmark.dart`.)*
 
 ### Measured Throughput & Latency
 
+> **Benchmark Environment:** Dart **AOT** (`dart compile exe`, warmup + trimmed median of 7 rounds; retrieval net latency subtracts a calibrated `1.54 ns/iter` empty-loop baseline).
+> **CPU:** `Intel(R) Xeon(R) CPU @ 2.00GHz` (4 vCPUs, `x86_64`) · **OS:** `Linux 6.18.65 x86_64` · **Dart SDK:** `3.14.0 (stable)`.
+
 | Benchmark Operation | Throughput | Net Latency | Description |
 | --- | --- | --- | --- |
-| `circuit.get<T>()` (Untagged Root) | **30,086,951 ops/sec** | **33.24 ns/op** | Direct type-indexed lookup |
-| `circuit.get<T>()` (Untagged Leaf) | **50,010,002 ops/sec** | **20.00 ns/op** | Leaf dependency hot-path retrieval |
-| Polymorphic interleaved reads | **53,273,667 ops/sec** | **18.77 ns/op** | 5 distinct singletons in rotation |
-| `circuit.getTagged<T, K>(tag)` | **14,309,427 ops/sec** | **69.88 ns/op** | Record tuple key `(Type, Enum)` lookup |
-| `circuit.get<Action>()` | **36,063,327 ops/sec** | **27.73 ns/op** | Retained action singleton retrieval |
-| Action direct invocation | **1,000,000,000+ ops/sec** | **< 1.00 ns/op** | Direct `action(...)` call (zero GC churn) |
-| Micro DAG Compilation (10 nodes) | **36,153 comp/sec** | **27.66 µs/comp** | Cycle detection, missing check, wave grouping |
-| Feature DAG Compilation (35 nodes) | **11,499 comp/sec** | **86.97 µs/comp** | Multi-wave dependency compilation |
-| Monolith DAG Compilation (100 nodes)| **4,714 comp/sec** | **212.12 µs/comp** | Large graph validation & topological ordering |
-| Deep Chain Compilation (1,000 nodes)| **502 comp/sec** | **1,990.77 µs/comp** | Linear-time wave bucketing over a 999-deep chain |
+| `circuit.get<T>()` (Untagged Root) | **55,875,286 ops/sec** | **17.90 ns/op** | Direct type-indexed lookup (gross: 19.44 ns/op) |
+| `circuit.get<T>()` (Untagged Leaf) | **60,931,026 ops/sec** | **16.41 ns/op** | Leaf dependency hot-path retrieval (gross: 17.95 ns/op) |
+| Polymorphic interleaved reads | **67,317,402 ops/sec** | **14.86 ns/op** | 5 distinct singletons in rotation (gross: 16.40 ns/op) |
+| `circuit.getTagged<T, K>(tag)` | **19,000,209 ops/sec** | **52.63 ns/op** | Record tuple key `(Type, Enum)` lookup (gross: 54.17 ns/op) |
+| `circuit.get<Action>()` | **51,140,432 ops/sec** | **19.55 ns/op** | Retained action singleton retrieval (gross: 21.09 ns/op) |
+| Action direct invocation | *Timer floor* | **< 1.00 ns/op** | Direct `action(...)` call (gross: 1.54 ns/op, within loop baseline) |
+| `circuit.get<Action>()(...)` | **48,372,273 ops/sec** | **20.67 ns/op** | Combined lookup + action invocation (gross: 22.21 ns/op) |
+| Micro DAG Compilation (10 nodes) | **34,843 comp/sec** | **28.70 µs/comp** | Cycle detection, missing check, wave grouping |
+| Feature DAG Compilation (35 nodes) | **11,161 comp/sec** | **89.60 µs/comp** | Multi-wave dependency compilation |
+| Monolith DAG Compilation (100 nodes) | **4,592 comp/sec** | **217.77 µs/comp** | Large graph validation & topological ordering |
+| Deep Chain Compilation (1,000 nodes) | **464 comp/sec** | **2,157.29 µs/comp** | Linear-time wave bucketing over a 999-deep chain |
 
 ---
 
 ## DevTools Extension Setup
 
-To inspect your dependency graphs in Dart / Flutter DevTools without adding weight to production builds:
+To inspect your dependency graphs in Dart / Flutter DevTools without adding the ~15 MB web bundle to production builds:
 
-1. Add `circuitry_devtools_extension` to `dev_dependencies`:
+1. Add `circuitry_devtools_extension` to `dev_dependencies` so DevTools discovers `extension/devtools/config.yaml` automatically via `package_config.json`:
 ```yaml
 dev_dependencies:
-  circuitry_devtools_extension: ^0.2.0
+  circuitry_devtools_extension: ^0.5.2
 ```
 
-2. Register the extension in debug mode:
-```dart
-import 'package:circuitry_devtools_extension/circuitry_devtools_extension.dart';
-import 'package:flutter/foundation.dart';
+2. Enable the VM Service extensions in debug mode using `CircuitRegistry.instance.registerVmServiceExtensions()` from `package:circuitry/circuitry.dart` (also re-exported by `package:circuitry_flutter/circuitry_flutter.dart`). **Do not** import `package:circuitry_devtools_extension/...` inside `lib/`—importing a `dev_dependency` from `lib/` triggers `depend_on_referenced_packages` and breaks release builds / `pub publish`.
 
-void main() {
-  if (kDebugMode) {
-    registerCircuitryDevToolsExtension();
-  }
-  runApp(const MyApp());
-}
-```
+   **Pure Dart (CLI / server / web):**
+   ```dart
+   import 'package:circuitry/circuitry.dart';
+
+   void main() async {
+     assert(() {
+       CircuitRegistry.instance.registerVmServiceExtensions();
+       return true;
+     }());
+
+     final circuit = await Circuit.build([/* ... */], debugTag: 'main_circuit');
+     // ...
+   }
+   ```
+
+   **Flutter:**
+   ```dart
+   import 'package:circuitry_flutter/circuitry_flutter.dart';
+   import 'package:flutter/foundation.dart';
+   import 'package:flutter/widgets.dart';
+
+   void main() {
+     if (kDebugMode) {
+       CircuitRegistry.instance.registerVmServiceExtensions();
+     }
+     runApp(const MyApp());
+   }
+   ```
+
+   > `registerVmServiceExtensions()` is also internally guarded by assertions (`isDebugMode`) and is a complete no-op in profile and release modes. The `registerCircuitryDevToolsExtension()` helper in `circuitry_devtools_extension` is a `@Deprecated` thin wrapper around this call.
 
 3. Launch your app in debug mode and open DevTools. Select the **Circuitry** tab to access:
    - **Interactive DAG Canvas**: Horizontal topological wave columns, Bézier splines, action badges, and dependency illumination.
@@ -241,7 +271,7 @@ void main() {
 
 ## Analyzer Plugin Setup
 
-To get real-time in-editor DAG validation and best practice warnings across your project:
+To get real-time in-editor validation and best practice warnings across your project:
 
 1. Add `circuitry_analyzer_plugin` under the top-level `plugins` section of your `analysis_options.yaml`:
 ```yaml
@@ -249,11 +279,13 @@ plugins:
   circuitry_analyzer_plugin: ^0.1.0
 ```
 
-2. All warning rules are **enabled by default** with zero configuration required:
-   - **`circuitry_duplicate_wire`**: Flags duplicate wire keys `(Type, Enum?)` within circuit definitions.
-   - **`circuitry_missing_wire`**: Validates that all `.takes<T>()` / `.takesTagged<T, K>()` dependencies are provided in static wire lists.
+2. All four warning rules are **enabled by default** with zero configuration required:
+   - **`circuitry_duplicate_wire`**: Flags duplicate wire keys `(Type, Enum?)` within static `Circuit.build([...])` or `CircuitProvider(wires: [...])` lists.
+   - **`circuitry_missing_wire`**: Validates that all `.takes<T>()` / `.takesTagged<T, K>()` dependencies are provided in static wire lists (skips lists with spread operators or non-wire expressions).
    - **`circuitry_prefer_trigger_wire`**: Enforces `TriggerWire` for domain services implementing `CircuitAction`.
    - **`circuitry_avoid_async_in_wire`**: Warns when synchronous `Wire` closures return a `Future<T>`.
+
+> **Note:** Static circular dependency detection is **not** performed by the analyzer plugin. Cycles are detected at runtime during `Circuit.build(wires)` / `CircuitGraph.compile()`, which throws `CircularDependencyException` with the exact cycle path.
 
 ---
 
@@ -345,11 +377,16 @@ cd packages/circuitry_devtools_extension && flutter test
 ### Run Benchmarks
 
 ```bash
-# Run hot-path dependency retrieval benchmarks
-cd packages/circuitry && dart run benchmark/retrieval_benchmark.dart
+# Compile and run hot-path dependency retrieval benchmarks (AOT)
+cd packages/circuitry
+dart compile exe benchmark/retrieval_benchmark.dart -o /tmp/retrieval_bench && /tmp/retrieval_bench
 
-# Run DAG compilation and static validation benchmarks
-cd packages/circuitry && dart run benchmark/compilation_benchmark.dart
+# Compile and run DAG compilation and validation benchmarks (AOT)
+dart compile exe benchmark/compilation_benchmark.dart -o /tmp/compilation_bench && /tmp/compilation_bench
+
+# Or run in JIT mode
+dart run benchmark/retrieval_benchmark.dart
+dart run benchmark/compilation_benchmark.dart
 ```
 
 ---

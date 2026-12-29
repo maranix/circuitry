@@ -14,7 +14,7 @@ Install [`circuitry_analyzer_plugin`](/tooling#analyzer-plugin) in your `analysi
 
 ## `CircuitProvider` & `CircuitBuilder`
 
-Wrap your app (or a feature subtree) with `CircuitProvider` and pattern-match on `CircuitState`:
+Wrap your app (or a feature subtree) with `CircuitProvider` and pattern-match on `CircuitState` (reusing `DatabaseConfig`, `DatabaseService`, and `UserService` from [Getting Started](/guide)):
 
 ```dart
 import 'package:circuitry_flutter/circuitry_flutter.dart';
@@ -30,7 +30,10 @@ class MyApp extends StatelessWidget {
     return CircuitProvider(
       wires: [
         Wire(() => const DatabaseConfig('app.db')),
-        AsyncWire.takes<DatabaseConfig>().to(DatabaseManager.open),
+        AsyncWire.takes<DatabaseConfig>().to(
+          DatabaseService.open,
+          onDispose: (service) => service.close(),
+        ),
         Wire.takes<DatabaseService>().to(UserService.new),
       ],
       builder: (context, state) => switch (state) {
@@ -53,7 +56,7 @@ class MainScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: CircuitBuilder<UserService>(
-        builder: (context, user) => Text('Welcome, ${user.name}'),
+        builder: (context, user) => Text('Welcome, ${user.currentUser}'),
       ),
     );
   }

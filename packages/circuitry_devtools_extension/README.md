@@ -34,31 +34,49 @@ dev_dependencies:
 
 ## Usage
 
-In your application's entry point (e.g. `main()`), call `registerCircuitryDevToolsExtension()` to register the VM Service extension endpoints and enable live telemetry:
+Add `circuitry_devtools_extension` to `dev_dependencies` so DevTools discovers `extension/devtools/config.yaml` automatically via `package_config.json`. **Do not** import `package:circuitry_devtools_extension/...` inside `lib/`—importing a `dev_dependency` from `lib/` triggers `depend_on_referenced_packages` and breaks release builds / `pub publish`.
+
+Instead, enable the VM Service extensions (`ext.circuitry.*`) and live telemetry directly via `CircuitRegistry` from `package:circuitry/circuitry.dart` (also re-exported by `package:circuitry_flutter/circuitry_flutter.dart`):
+
+**Pure Dart (CLI / server / web):**
 
 ```dart
 import 'package:circuitry/circuitry.dart';
-import 'package:circuitry_devtools_extension/circuitry_devtools_extension.dart';
+
+void main() async {
+  assert(() {
+    CircuitRegistry.instance.registerVmServiceExtensions();
+    return true;
+  }());
+
+  final circuit = await Circuit.build([/* ... */], debugTag: 'main_circuit');
+  // ...
+}
+```
+
+**Flutter:**
+
+```dart
+import 'package:circuitry_flutter/circuitry_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 void main() {
-  // Explicitly register Circuitry DevTools extension in debug mode
   if (kDebugMode) {
-    registerCircuitryDevToolsExtension();
-    // or: CircuitryDevTools.register();
+    CircuitRegistry.instance.registerVmServiceExtensions();
   }
 
   runApp(const MyApp());
 }
 ```
 
-To disable the extension at runtime:
+To disable the extensions at runtime:
 
 ```dart
-unregisterCircuitryDevToolsExtension();
-// or: CircuitryDevTools.unregister();
+CircuitRegistry.instance.unregisterVmServiceExtensions();
 ```
+
+> `registerCircuitryDevToolsExtension()` / `CircuitryDevTools.register()` (and their `unregister` counterparts) are `@Deprecated` thin wrappers around `CircuitRegistry.instance`, kept temporarily for dev-only entry points outside `lib/` (or if you depend on this package under `dependencies`).
 
 When you launch Dart or Flutter DevTools, the **Circuitry** tab appears automatically.
 

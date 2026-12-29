@@ -15,9 +15,11 @@ void main() {
     test('registerCircuitryDevToolsExtension enables extensions and unregister disables them', () {
       expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
 
+      // ignore: deprecated_member_use_from_same_package
       registerCircuitryDevToolsExtension();
       expect(CircuitRegistry.instance.areExtensionsRegistered, isTrue);
 
+      // ignore: deprecated_member_use_from_same_package
       unregisterCircuitryDevToolsExtension();
       expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
     });
@@ -27,9 +29,11 @@ void main() {
       () {
         expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
 
+        // ignore: deprecated_member_use_from_same_package
         CircuitryDevTools.register();
         expect(CircuitRegistry.instance.areExtensionsRegistered, isTrue);
 
+        // ignore: deprecated_member_use_from_same_package
         CircuitryDevTools.unregister();
         expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
       },

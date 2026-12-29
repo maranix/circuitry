@@ -1,17 +1,26 @@
 /// Public registration and deregistration APIs for the Circuitry DevTools Extension.
 ///
-/// To enable DevTools inspection in your application, add `circuitry_devtools_extension`
-/// to your `dev_dependencies` and call [registerCircuitryDevToolsExtension] (or
-/// [CircuitryDevTools.register]) in your entry point:
+/// Add `circuitry_devtools_extension` to your `dev_dependencies` so Dart and Flutter
+/// DevTools discover the extension tab automatically via `extension/devtools/config.yaml`.
+///
+/// To enable VM Service extensions (`ext.circuitry.*`) without importing a `dev_dependency`
+/// from `lib/`, call `CircuitRegistry.instance.registerVmServiceExtensions()` directly
+/// from `package:circuitry/circuitry.dart` (or `package:circuitry_flutter/circuitry_flutter.dart`):
 ///
 /// ```dart
-/// import 'package:circuitry_devtools_extension/circuitry_devtools_extension.dart';
+/// import 'package:circuitry/circuitry.dart';
 ///
 /// void main() {
-///   registerCircuitryDevToolsExtension();
-///   runApp(const MyApp());
+///   assert(() {
+///     CircuitRegistry.instance.registerVmServiceExtensions();
+///     return true;
+///   }());
+///   // ...
 /// }
 /// ```
+///
+/// The exported [registerCircuitryDevToolsExtension], [unregisterCircuitryDevToolsExtension],
+/// and [CircuitryDevTools] helpers are deprecated thin wrappers around `CircuitRegistry.instance`.
 library;
 
 export 'src/registration.dart';

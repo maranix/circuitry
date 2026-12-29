@@ -54,6 +54,15 @@ import 'package:flutter/widgets.dart';
 
 enum AppScope { root }
 
+final class const DatabaseConfig(final String path);
+
+final class DatabaseService(final DatabaseConfig config) {
+  static Future<DatabaseService> open(DatabaseConfig config) async =>
+      DatabaseService(config);
+
+  Future<void> close() async {}
+}
+
 void main() {
   runApp(const MyApp());
 }
@@ -62,8 +71,11 @@ class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
   static final _defaultWires = [
-    Wire(() => DatabaseConfig('app.db')),
-    AsyncWire.takes<DatabaseConfig>().to(DatabaseManager.open),
+    Wire(() => const DatabaseConfig('app.db')),
+    AsyncWire.takes<DatabaseConfig>().to(
+      DatabaseService.open,
+      onDispose: (service) => service.close(),
+    ),
   ];
 
   @override
@@ -72,7 +84,7 @@ class MyApp extends StatelessWidget {
       tag: AppScope.root,
       wires: _defaultWires,
       builder: (context, state) => switch (state) {
-        CircuitReady(:final circuit) => const HomeScreen(),
+        CircuitReady() => const HomeScreen(),
         CircuitBuilding() => const SplashScreen(),
         CircuitFailure(:final error) => ErrorScreen(error: error),
       },
@@ -89,7 +101,7 @@ class HomeScreen extends StatelessWidget {
     final db = circuit.get<DatabaseService>();
 
     return Center(
-      child: Text('Database active: ${db.path}'),
+      child: Text('Database active: ${db.config.path}'),
     );
   }
 }
@@ -151,25 +163,27 @@ To inspect your Flutter application's dependency graphs in DevTools without bloa
 
 ### Opt-in Setup
 
-1. Add `circuitry_devtools_extension` to your Flutter app's `dev_dependencies`:
+1. Add `circuitry_devtools_extension` to your Flutter app's `dev_dependencies` so DevTools discovers `extension/devtools/config.yaml` automatically:
 ```yaml
 dev_dependencies:
-  circuitry_devtools_extension: ^0.2.0
+  circuitry_devtools_extension: ^0.5.2
 ```
 
-2. Register the extension in your `main()` function during debug mode:
+2. Enable the VM Service extensions in your `main()` function during debug mode using `CircuitRegistry.instance.registerVmServiceExtensions()` (re-exported by `circuitry_flutter`). Do **not** import `circuitry_devtools_extension` inside `lib/`, which triggers `depend_on_referenced_packages`:
 ```dart
-import 'package:circuitry_devtools_extension/circuitry_devtools_extension.dart';
+import 'package:circuitry_flutter/circuitry_flutter.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 void main() {
   if (kDebugMode) {
-    registerCircuitryDevToolsExtension();
+    CircuitRegistry.instance.registerVmServiceExtensions();
   }
   runApp(const MyApp());
 }
 ```
+
+> Pure Dart entry points can use `assert(() { CircuitRegistry.instance.registerVmServiceExtensions(); return true; }());` instead of `kDebugMode`.
 
 3. Launch your Flutter app in debug mode and open Flutter DevTools.
 4. Switch to the **Circuitry** tab to inspect active containers (labeled by `tag`), visualize the dependency graph across topological waves, review async resolution durations, and force resolve lazy wires on demand.
@@ -178,14 +192,14 @@ void main() {
 
 ## Analyzer Plugin
 
-For real-time edit-time DAG validation and best practice warnings across your Flutter project (including `CircuitProvider(wires: [...])` and `Circuit.build(...)`), add [`circuitry_analyzer_plugin`](https://pub.dev/packages/circuitry_analyzer_plugin) to your `analysis_options.yaml`:
+For real-time edit-time validation and best practice warnings across your Flutter project (including `CircuitProvider(wires: [...])` and `Circuit.build(...)`), add [`circuitry_analyzer_plugin`](https://pub.dev/packages/circuitry_analyzer_plugin) to your `analysis_options.yaml`:
 
 ```yaml
 plugins:
   circuitry_analyzer_plugin: ^0.1.0
 ```
 
-All four warning rules (`circuitry_duplicate_wire`, `circuitry_missing_wire`, `circuitry_prefer_trigger_wire`, and `circuitry_avoid_async_in_wire`) are enabled by default with zero extra configuration.
+All four warning rules (`circuitry_duplicate_wire`, `circuitry_missing_wire`, `circuitry_prefer_trigger_wire`, and `circuitry_avoid_async_in_wire`) are enabled by default with zero extra configuration. Circular dependency detection runs at runtime during `Circuit.build(wires)`.
 
 ---
 

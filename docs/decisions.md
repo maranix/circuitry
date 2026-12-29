@@ -1,5 +1,12 @@
 # Decisions
 
+## 2026-12-29: Deprecate `registerCircuitryDevToolsExtension()` in Favor of `CircuitRegistry.instance.registerVmServiceExtensions()`
+
+- **Status:** agreed
+- **Choice:** `@Deprecated`-mark `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` in `packages/circuitry_devtools_extension` and direct users to call `CircuitRegistry.instance.registerVmServiceExtensions()` / `unregisterVmServiceExtensions()` from `package:circuitry/circuitry.dart` (re-exported by `package:circuitry_flutter/circuitry_flutter.dart`), keeping `circuitry_devtools_extension` strictly as an unimported `dev_dependency` discovered via `extension/devtools/config.yaml`.
+- **Reason:** Importing a `dev_dependency` inside `lib/` triggers `depend_on_referenced_packages`, breaking strict `flutter analyze --fatal-infos --fatal-warnings`, release builds, and `pub publish`. Because the wrapper functions only delegate to `CircuitRegistry.instance`, calling the core API directly eliminates the lint trap with zero runtime changes.
+- **Alternative:** Moving `circuitry_devtools_extension` into `dependencies` (risks bundling/pulling dev tooling transitively) or removing the functions immediately (breaking change without a deprecation cycle).
+
 ## 2026-12-12: Immutable Built Circuits Require Full Recompilation on Wire Changes
 
 - **Status:** agreed
