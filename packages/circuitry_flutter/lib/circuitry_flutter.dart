@@ -22,7 +22,7 @@
 /// void main() {
 ///   runApp(
 ///     CircuitProvider(
-///       wires: [
+///       wires: () => [
 ///         Wire(DatabaseConfig.new),
 ///         AsyncWire.takes<DatabaseConfig>().to(DatabaseService.connect),
 ///         Wire.takes<DatabaseService>().to(UserRepository.new),

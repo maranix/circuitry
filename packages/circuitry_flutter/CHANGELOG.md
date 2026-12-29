@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Breaking Changes
+- **`CircuitProvider` now takes builder callbacks**: `wires` is now `required List<CircuitWire> Function() wires` (`CircuitWiresBuilder`), evaluated once in `initState` so inline closures inside `build()` never trigger teardown or recompilation on parent rebuilds. The active circuit rebuilds only when `tag` changes (or when the widget's `Key` changes).
+
+### Features
+- **Native `overrides` callback**: Added optional `CircuitWiresBuilder? overrides` on `CircuitProvider`, forwarded to `Circuit.build(..., overrides: ...)`.
+- **Async disposal hook**: Added optional `CircuitDisposalCallback? onDisposing` (`void Function(Future<void> disposal)`) on `CircuitProvider` to let callers and widget tests await async `onDispose` teardown or observe `DisposalException`.
+
 ## 0.5.2
 
 ### Fixes

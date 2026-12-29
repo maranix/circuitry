@@ -82,7 +82,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return CircuitProvider(
       tag: AppScope.root,
-      wires: _defaultWires,
+      wires: () => _defaultWires,
       builder: (context, state) => switch (state) {
         CircuitReady() => const HomeScreen(),
         CircuitBuilding() => const SplashScreen(),
@@ -123,11 +123,11 @@ class AppRoot extends StatelessWidget {
   Widget build(BuildContext context) {
     return CircuitProvider(
       tag: AppScope.global,
-      wires: [Wire(GlobalAuthService.new)],
+      wires: () => [Wire(GlobalAuthService.new)],
       builder: (context, state) => switch (state) {
         CircuitReady() => CircuitProvider(
           tag: AppScope.feature,
-          wires: [Wire(FeatureViewModel.new)],
+          wires: () => [Wire(FeatureViewModel.new)],
           builder: (context, state) => switch (state) {
             CircuitReady() => const FeatureScreen(),
             _ => const SplashScreen(),
@@ -154,6 +154,39 @@ class FeatureScreen extends StatelessWidget {
   }
 }
 ```
+
+---
+
+## Testing `CircuitProvider`
+
+Because `CircuitProvider` evaluates `wires` (and optional `overrides`) once in `initState`, inline closures inside `build()` never trigger recompilation on parent rebuilds. Swap fakes cleanly with `overrides`, and observe async teardown with `onDisposing`.
+
+- **Timers inside `onDispose`:** If an `onDispose` hook schedules a timer (for example, `Future.delayed(...)` or a debounce timer), `flutter_test` will fail its post-test `!timersPending` assertion when a mounted `CircuitProvider` is torn down automatically. Unmount the tree and pump before the test finishes:
+
+  ```dart
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+  ```
+
+- **Overriding wires & awaiting async disposal explicitly:** Pass `overrides` to replace matching `(Type, Enum?)` keys strictly, and pass `onDisposing` to capture the disposal `Future<void>` (for unmount, `tag` changes, or superseded in-flight builds) and assert completion or `DisposalException`:
+
+  ```dart
+  final disposals = <Future<void>>[];
+
+  await tester.pumpWidget(
+    CircuitProvider(
+      wires: () => wires,
+      overrides: () => [Wire<DatabaseService>(() => fakeDb)],
+      onDisposing: disposals.add,
+      builder: (context, state) => ...,
+    ),
+  );
+  await tester.pumpAndSettle();
+
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+  await Future.wait(disposals);
+  ```
 
 ---
 
@@ -192,7 +225,7 @@ void main() {
 
 ## Analyzer Plugin
 
-For real-time edit-time validation and best practice warnings across your Flutter project (including `CircuitProvider(wires: [...])` and `Circuit.build(...)`), add [`circuitry_analyzer_plugin`](https://pub.dev/packages/circuitry_analyzer_plugin) to your `analysis_options.yaml`:
+For real-time edit-time validation and best practice warnings across your Flutter project (including `CircuitProvider(wires: () => [...])` and `Circuit.build(...)`), add [`circuitry_analyzer_plugin`](https://pub.dev/packages/circuitry_analyzer_plugin) to your `analysis_options.yaml`:
 
 ```yaml
 plugins:

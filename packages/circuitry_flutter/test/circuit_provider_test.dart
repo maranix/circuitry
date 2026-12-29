@@ -67,7 +67,7 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: CircuitProvider(
-            wires: [asyncWire],
+            wires: () => [asyncWire],
             builder: (context, state) {
               capturedState = state;
               return switch (state) {
@@ -119,7 +119,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: [asyncWire],
+              wires: () => [asyncWire],
               builder: (context, state) => switch (state) {
                 CircuitBuilding() => const Text('Building'),
                 CircuitReady() => const Text('Ready'),
@@ -154,7 +154,7 @@ void main() {
           () => const _RepositoryA(),
           onDispose: (_) => teardownLog.add('dispose:A'),
         );
-        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB, Enum>(
+        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB>(
           (_RepositoryA a) => _RepositoryB(a),
           onDispose: (_) => teardownLog.add('dispose:B'),
         );
@@ -163,7 +163,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: [wireA, wireB],
+              wires: () => [wireA, wireB],
               builder: (context, state) => switch (state) {
                 CircuitReady(:final circuit) => Text(
                   'Initialized: ${circuit.get<_RepositoryB>().a.name}',
@@ -194,7 +194,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: const [],
+              wires: () => const [],
               builder: (context, state) => switch (state) {
                 CircuitReady(:final circuit) => Builder(
                   builder: (childContext) {
@@ -215,60 +215,63 @@ void main() {
       },
     );
 
+    testWidgets('recompiles and disposes previous circuit when tag changes', (
+      tester,
+    ) async {
+      var disposeV1Called = false;
+      var activeTag = _TestScope.global;
+      final wireV1 = Wire<_RepositoryA>(
+        () => const _RepositoryA('v1'),
+        onDispose: (_) => disposeV1Called = true,
+      );
+      final wireV2 = Wire<_RepositoryA>(() => const _RepositoryA('v2'));
+
+      var activeWires = [wireV1];
+      late StateSetter updateTree;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            updateTree = setState;
+            return Directionality(
+              textDirection: TextDirection.ltr,
+              child: CircuitProvider(
+                tag: activeTag,
+                wires: () => activeWires,
+                builder: (context, state) => switch (state) {
+                  CircuitReady(:final circuit) => Text(
+                    'Ready: ${circuit.get<_RepositoryA>().name}',
+                  ),
+                  CircuitBuilding() => const Text('Building'),
+                  CircuitFailure() => const Text('Failure'),
+                },
+              ),
+            );
+          },
+        ),
+      );
+
+      await tester.pump();
+      expect(find.text('Ready: v1'), findsOneWidget);
+      expect(disposeV1Called, isFalse);
+
+      // Update tag to trigger teardown and recompilation
+      updateTree(() {
+        activeTag = _TestScope.feature;
+        activeWires = [wireV2];
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ready: v2'), findsOneWidget);
+      expect(disposeV1Called, isTrue);
+    });
+
     testWidgets(
-      'recompiles and disposes previous circuit when wires list is updated',
-      (tester) async {
-        var disposeV1Called = false;
-        final wireV1 = Wire<_RepositoryA>(
-          () => const _RepositoryA('v1'),
-          onDispose: (_) => disposeV1Called = true,
-        );
-        final wireV2 = Wire<_RepositoryA>(() => const _RepositoryA('v2'));
-
-        var activeWires = [wireV1];
-        late StateSetter updateTree;
-
-        await tester.pumpWidget(
-          StatefulBuilder(
-            builder: (context, setState) {
-              updateTree = setState;
-              return Directionality(
-                textDirection: TextDirection.ltr,
-                child: CircuitProvider(
-                  wires: activeWires,
-                  builder: (context, state) => switch (state) {
-                    CircuitReady(:final circuit) => Text(
-                      'Ready: ${circuit.get<_RepositoryA>().name}',
-                    ),
-                    CircuitBuilding() => const Text('Building'),
-                    CircuitFailure() => const Text('Failure'),
-                  },
-                ),
-              );
-            },
-          ),
-        );
-
-        await tester.pump();
-        expect(find.text('Ready: v1'), findsOneWidget);
-        expect(disposeV1Called, isFalse);
-
-        // Update wires to V2
-        updateTree(() {
-          activeWires = [wireV2];
-        });
-        await tester.pumpAndSettle();
-
-        expect(find.text('Ready: v2'), findsOneWidget);
-        expect(disposeV1Called, isTrue);
-      },
-    );
-
-    testWidgets(
-      'cancels and disposes in-flight compilation when wires change before completion',
+      'cancels and disposes in-flight compilation when tag changes before completion',
       (tester) async {
         final completerV1 = Completer<String>();
         var disposeV1Called = false;
+        var activeTag = _TestScope.global;
         final asyncWireV1 = AsyncWire<String>(
           () => completerV1.future,
           onDispose: (_) => disposeV1Called = true,
@@ -286,7 +289,8 @@ void main() {
               return Directionality(
                 textDirection: TextDirection.ltr,
                 child: CircuitProvider(
-                  wires: activeWires,
+                  tag: activeTag,
+                  wires: () => activeWires,
                   builder: (context, state) => switch (state) {
                     CircuitReady(:final circuit) => Text(
                       'Ready: ${circuit.get<String>()}',
@@ -302,8 +306,9 @@ void main() {
 
         expect(find.text('Building'), findsOneWidget);
 
-        // While V1 is in flight, update wires to V2
+        // While V1 is in flight, update tag to trigger V2
         updateTree(() {
+          activeTag = _TestScope.feature;
           activeWires = [asyncWireV2];
         });
         await tester.pumpAndSettle();
@@ -321,9 +326,13 @@ void main() {
     );
 
     testWidgets(
-      'does not recompile or dispose active circuit when wires list elements are identical',
+      'parent setState with inline wires closure does not re-run factories, dispose, or flash CircuitBuilding',
       (tester) async {
-        final wireA = Wire<_RepositoryA>(() => const _RepositoryA('stable'));
+        var factoryCalls = 0;
+        var disposeCalls = 0;
+        var sawBuildingAfterReady = false;
+        var isReady = false;
+        var counter = 0;
         Circuit? firstCircuit;
         Circuit? secondCircuit;
         late StateSetter updateTree;
@@ -335,21 +344,29 @@ void main() {
               return Directionality(
                 textDirection: TextDirection.ltr,
                 child: CircuitProvider(
-                  wires: [
-                    wireA,
-                  ], // Fresh list instance with same wire reference
+                  wires: () => [
+                    Wire<_RepositoryA>(() {
+                      factoryCalls++;
+                      return const _RepositoryA('inline');
+                    }, onDispose: (_) => disposeCalls++),
+                  ],
                   builder: (context, state) => switch (state) {
                     CircuitReady(:final circuit) => Builder(
                       builder: (childContext) {
+                        isReady = true;
+                        final name = circuit.get<_RepositoryA>().name;
                         if (firstCircuit == null) {
                           firstCircuit = circuit;
                         } else {
                           secondCircuit = circuit;
                         }
-                        return const Text('Ready');
+                        return Text('Ready: $name ($counter)');
                       },
                     ),
-                    _ => const Text('Loading'),
+                    _ => () {
+                      if (isReady) sawBuildingAfterReady = true;
+                      return const Text('Loading');
+                    }(),
                   },
                 ),
               );
@@ -358,16 +375,22 @@ void main() {
         );
 
         await tester.pump();
-        expect(find.text('Ready'), findsOneWidget);
+        expect(find.text('Ready: inline (0)'), findsOneWidget);
+        expect(factoryCalls, 1);
+        expect(disposeCalls, 0);
         expect(firstCircuit, isNotNull);
 
-        // Trigger rebuild with a new list instance holding the same wire
-        updateTree(() {});
+        // Trigger multiple parent rebuilds with brand-new inline wire closures
+        updateTree(() => counter++);
+        await tester.pump();
+        updateTree(() => counter++);
         await tester.pump();
 
-        expect(secondCircuit, isNotNull);
-        expect(identical(firstCircuit, secondCircuit), isTrue);
-        expect(firstCircuit!.isDisposed, isFalse);
+        expect(find.text('Ready: inline (2)'), findsOneWidget);
+        expect(factoryCalls, 1);
+        expect(disposeCalls, 0);
+        expect(sawBuildingAfterReady, isFalse);
+        expect(secondCircuit, same(firstCircuit));
       },
     );
   });
@@ -376,7 +399,7 @@ void main() {
     testWidgets(
       'transitions to CircuitFailure when missing dependency is detected',
       (tester) async {
-        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB, Enum>(
+        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB>(
           (_RepositoryA a) => _RepositoryB(a),
         );
 
@@ -386,7 +409,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: [wireB], // Missing _RepositoryA wire
+              wires: () => [wireB], // Missing _RepositoryA wire
               builder: (context, state) {
                 capturedState = state;
                 return switch (state) {
@@ -422,7 +445,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: [wire1, wire2],
+              wires: () => [wire1, wire2],
               builder: (context, state) {
                 capturedState = state;
                 return switch (state) {
@@ -449,11 +472,11 @@ void main() {
     testWidgets(
       'transitions to CircuitFailure when circular dependency is detected',
       (tester) async {
-        // Create cyclic wires: A depends on B, B depends on A
-        final wireA = Wire.takes<_RepositoryB>().to<_RepositoryA, Enum>(
+        // Create cyclic wires: () => A depends on B, B depends on A
+        final wireA = Wire.takes<_RepositoryB>().to<_RepositoryA>(
           (_) => const _RepositoryA(),
         );
-        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB, Enum>(
+        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB>(
           (a) => _RepositoryB(a),
         );
 
@@ -463,7 +486,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: [wireA, wireB],
+              wires: () => [wireA, wireB],
               builder: (context, state) {
                 capturedState = state;
                 return switch (state) {
@@ -500,7 +523,7 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: CircuitProvider(
-            wires: [failingWire],
+            wires: () => [failingWire],
             builder: (context, state) {
               capturedState = state;
               return switch (state) {
@@ -538,7 +561,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: [failingWire],
+              wires: () => [failingWire],
               builder: (context, state) {
                 if (state is CircuitFailure) {
                   maybeCircuitDuringFailure = CircuitProvider.maybeOf(context);
@@ -575,7 +598,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: [wireA],
+              wires: () => [wireA],
               builder: (context, state) => switch (state) {
                 CircuitReady() => Builder(
                   builder: (childContext) {
@@ -755,7 +778,7 @@ void main() {
           WidgetsApp(
             color: const Color(0xFF000000),
             builder: (context, _) => CircuitProvider(
-              wires: [asyncWire],
+              wires: () => [asyncWire],
               builder: (context, state) => switch (state) {
                 CircuitReady(:final circuit) => Text(
                   'Ready: ${circuit.get<String>()}',
@@ -794,7 +817,7 @@ void main() {
         WidgetsApp(
           color: const Color(0xFF000000),
           builder: (context, _) => CircuitProvider(
-            wires: [failingWire],
+            wires: () => [failingWire],
             builder: (context, state) => switch (state) {
               CircuitReady() => const Text(
                 'Ready',
@@ -837,11 +860,11 @@ void main() {
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
               tag: _TestScope.global,
-              wires: [globalWire],
+              wires: () => [globalWire],
               builder: (context, globalState) => switch (globalState) {
                 CircuitReady() => CircuitProvider(
                   tag: _TestScope.feature,
-                  wires: [featureWire],
+                  wires: () => [featureWire],
                   builder: (context, featureState) => switch (featureState) {
                     CircuitReady() => Builder(
                       builder: (childContext) {
@@ -884,11 +907,11 @@ void main() {
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
               tag: _TestScope.global,
-              wires: [globalWire],
+              wires: () => [globalWire],
               builder: (context, globalState) => switch (globalState) {
                 CircuitReady() => CircuitProvider(
                   tag: _TestScope.feature,
-                  wires: [featureWire],
+                  wires: () => [featureWire],
                   builder: (context, featureState) => switch (featureState) {
                     CircuitReady() => Builder(
                       builder: (childContext) {
@@ -947,15 +970,15 @@ void main() {
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
               tag: _TestScope.global,
-              wires: [rootWire],
+              wires: () => [rootWire],
               builder: (context, rootState) => switch (rootState) {
                 CircuitReady() => CircuitProvider(
                   // Untagged intermediate provider
-                  wires: [intermediateWire],
+                  wires: () => [intermediateWire],
                   builder: (context, interState) => switch (interState) {
                     CircuitReady() => CircuitProvider(
                       tag: _TestScope.child,
-                      wires: [leafWire],
+                      wires: () => [leafWire],
                       builder: (context, leafState) => switch (leafState) {
                         CircuitReady() => Builder(
                           builder: (leafContext) {
@@ -1396,7 +1419,7 @@ void main() {
               value: rootCircuit,
               child: CircuitProvider(
                 tag: _TestScope.feature,
-                wires: [asyncFeatureWire],
+                wires: () => [asyncFeatureWire],
                 builder: (context, state) => switch (state) {
                   CircuitBuilding() => Builder(
                     builder: (childContext) {
@@ -1471,7 +1494,7 @@ void main() {
             child: CircuitProvider.value(
               value: rootCircuit,
               child: CircuitProvider(
-                wires: [featureWire],
+                wires: () => [featureWire],
                 builder: (context, state) => switch (state) {
                   CircuitBuilding() => Builder(
                     builder: (childCtx) {
@@ -1522,7 +1545,7 @@ void main() {
               value: rootCircuit,
               child: CircuitProvider(
                 tag: _TestScope.feature,
-                wires: [failingWire],
+                wires: () => [failingWire],
                 builder: (context, state) => switch (state) {
                   CircuitFailure() => Builder(
                     builder: (childCtx) {
@@ -1651,7 +1674,7 @@ void main() {
                 textDirection: TextDirection.ltr,
                 child: CircuitProvider(
                   tag: activeTag,
-                  wires: [wireA],
+                  wires: () => [wireA],
                   builder: (context, state) => switch (state) {
                     CircuitReady() => Builder(
                       builder: (childCtx) {
@@ -1683,7 +1706,7 @@ void main() {
         updateTree(() {
           activeTag = _TestScope.feature;
         });
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         expect(find.text('Tag: _TestScope.feature'), findsOneWidget);
         expect(foundGlobal, isNull);
@@ -1693,7 +1716,7 @@ void main() {
         updateTree(() {
           activeTag = null;
         });
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         expect(find.text('Tag: null'), findsOneWidget);
         expect(foundGlobal, isNull);
@@ -1718,7 +1741,7 @@ void main() {
                 updateTree = setState;
                 return CircuitProvider(
                   tag: activeTag,
-                  wires: [
+                  wires: () => [
                     Wire<_RepositoryA>(() => const _RepositoryA('scoped')),
                   ],
                   builder: (context, state) => state is CircuitReady
@@ -1757,7 +1780,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: [
+              wires: () => [
                 Wire<_RepositoryA>(() => const _RepositoryA('repo_a')),
                 AsyncWire<String>(() async {
                   await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -1795,7 +1818,7 @@ void main() {
           Directionality(
             textDirection: TextDirection.ltr,
             child: CircuitProvider(
-              wires: [
+              wires: () => [
                 AsyncWire<String>(() async {
                   throw const FormatException('Simulated startup failure');
                 }),
@@ -1827,10 +1850,11 @@ void main() {
     );
 
     testWidgets(
-      'listener is invoked with CircuitBuilding then CircuitReady on wire updates',
+      'listener is invoked with CircuitBuilding then CircuitReady on tag updates',
       (tester) async {
         final stateTransitions = <CircuitState>[];
         late void Function(void Function()) updateTree;
+        var activeTag = _TestScope.global;
 
         var wires = <CircuitWire>[
           Wire<_RepositoryA>(() => const _RepositoryA('initial')),
@@ -1843,7 +1867,8 @@ void main() {
               return Directionality(
                 textDirection: TextDirection.ltr,
                 child: CircuitProvider(
-                  wires: wires,
+                  tag: activeTag,
+                  wires: () => wires,
                   listener: (context, state) {
                     stateTransitions.add(state);
                   },
@@ -1862,9 +1887,10 @@ void main() {
         expect(stateTransitions.length, equals(1));
         expect(stateTransitions.first, isA<CircuitReady>());
 
-        // Update wires to trigger didUpdateWidget
+        // Update tag to trigger didUpdateWidget rebuild
         final completer = Completer<String>();
         updateTree(() {
+          activeTag = _TestScope.feature;
           wires = [
             Wire<_RepositoryA>(() => const _RepositoryA('updated')),
             AsyncWire<String>(() => completer.future),
@@ -1884,9 +1910,10 @@ void main() {
       },
     );
 
-    testWidgets('listener can safely navigate when wires change', (
+    testWidgets('listener can safely navigate when tag changes', (
       tester,
     ) async {
+      var activeTag = _TestScope.global;
       var wires = <CircuitWire>[
         Wire<_RepositoryA>(() => const _RepositoryA('initial')),
       ];
@@ -1901,7 +1928,8 @@ void main() {
                 builder: (context, setState) {
                   updateTree = setState;
                   return CircuitProvider(
-                    wires: wires,
+                    tag: activeTag,
+                    wires: () => wires,
                     listener: (context, state) {
                       if (state is CircuitBuilding) {
                         Navigator.of(context).push(
@@ -1926,6 +1954,7 @@ void main() {
       expect(find.text('Ready'), findsOneWidget);
 
       updateTree(() {
+        activeTag = _TestScope.feature;
         wires = [Wire<_RepositoryA>(() => const _RepositoryA('updated'))];
       });
       await tester.pumpAndSettle();
@@ -1933,5 +1962,233 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('pushed'), findsOneWidget);
     });
+  });
+
+  group('CircuitProvider onDisposing Callback', () {
+    testWidgets(
+      'invokes onDisposing on unmount and awaits async timer-based onDispose',
+      (tester) async {
+        var disposeStarted = false;
+        var disposeCompleted = false;
+        final disposals = <Future<void>>[];
+
+        final wire = AsyncWire<_AsyncService>(
+          () async => const _AsyncService('ready'),
+          onDispose: (_) async {
+            disposeStarted = true;
+            await Future<void>.delayed(Duration.zero);
+            disposeCompleted = true;
+          },
+        );
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: CircuitProvider(
+              wires: () => [wire],
+              onDisposing: disposals.add,
+              builder: (context, state) => switch (state) {
+                CircuitReady() => const Text('Ready'),
+                _ => const Text('Building'),
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(disposals, isEmpty);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(disposals, hasLength(1));
+        expect(disposeStarted, isTrue);
+        expect(disposeCompleted, isFalse);
+
+        await tester.pumpAndSettle();
+        await Future.wait(disposals);
+        expect(disposeCompleted, isTrue);
+      },
+    );
+
+    testWidgets('invokes onDisposing when tag change triggers recompile', (
+      tester,
+    ) async {
+      final disposedNames = <String>[];
+      final disposals = <Future<void>>[];
+      late StateSetter updateTree;
+      var activeTag = _TestScope.global;
+      var wires = <CircuitWire>[
+        AsyncWire<_AsyncService>(
+          () async => const _AsyncService('v1'),
+          onDispose: (s) async {
+            disposedNames.add(s.status);
+          },
+        ),
+      ];
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              updateTree = setState;
+              return CircuitProvider(
+                tag: activeTag,
+                wires: () => wires,
+                onDisposing: disposals.add,
+                builder: (context, state) => switch (state) {
+                  CircuitReady(:final circuit) => Text(
+                    circuit.get<_AsyncService>().status,
+                  ),
+                  _ => const Text('Building'),
+                },
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('v1'), findsOneWidget);
+
+      updateTree(() {
+        activeTag = _TestScope.feature;
+        wires = [
+          AsyncWire<_AsyncService>(
+            () async => const _AsyncService('v2'),
+            onDispose: (s) async {
+              disposedNames.add(s.status);
+            },
+          ),
+        ];
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('v2'), findsOneWidget);
+      expect(disposals, hasLength(1));
+      await disposals.single;
+      expect(disposedNames, ['v1']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(disposals, hasLength(2));
+      await Future.wait(disposals);
+      expect(disposedNames, ['v1', 'v2']);
+    });
+
+    testWidgets(
+      'invokes onDisposing when in-flight async build completes after unmount',
+      (tester) async {
+        final completer = Completer<_AsyncService>();
+        final disposals = <Future<void>>[];
+        var disposed = false;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: CircuitProvider(
+              wires: () => [
+                AsyncWire<_AsyncService>(
+                  () => completer.future,
+                  onDispose: (_) async {
+                    disposed = true;
+                  },
+                ),
+              ],
+              onDisposing: disposals.add,
+              builder: (context, state) => const Text('Building'),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(disposals, isEmpty);
+
+        completer.complete(const _AsyncService('late'));
+        await tester.pump();
+        expect(disposals, hasLength(1));
+        await disposals.single;
+        expect(disposed, isTrue);
+      },
+    );
+
+    testWidgets(
+      'preserves DisposalException on returned future when onDisposing is provided',
+      (tester) async {
+        final expectations = <Future<void>>[];
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: CircuitProvider(
+              wires: () => [
+                AsyncWire<_AsyncService>(
+                  () async => const _AsyncService('failing'),
+                  onDispose: (_) => throw StateError('cleanup boom'),
+                ),
+              ],
+              onDisposing: (disposal) {
+                expectations.add(
+                  expectLater(disposal, throwsA(isA<DisposalException>())),
+                );
+              },
+              builder: (context, state) => switch (state) {
+                CircuitReady() => const Text('Ready'),
+                _ => const Text('Building'),
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(expectations, hasLength(1));
+        await Future.wait(expectations);
+      },
+    );
+  });
+
+  group('CircuitProvider overrides', () {
+    testWidgets(
+      'evaluates overrides callback once and replaces matching wire',
+      (tester) async {
+        var overrideCalls = 0;
+        var fakeDisposed = false;
+        final disposals = <Future<void>>[];
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: CircuitProvider(
+              wires: () => [
+                AsyncWire<_AsyncService>(
+                  () async => const _AsyncService('real'),
+                ),
+              ],
+              overrides: () {
+                overrideCalls++;
+                return [
+                  Wire<_AsyncService>(
+                    () => const _AsyncService('fake'),
+                    onDispose: (_) => fakeDisposed = true,
+                  ),
+                ];
+              },
+              onDisposing: disposals.add,
+              builder: (context, state) => switch (state) {
+                CircuitReady(:final circuit) => Text(
+                  circuit.get<_AsyncService>().status,
+                ),
+                _ => const Text('Building'),
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(overrideCalls, 1);
+        expect(find.text('fake'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await Future.wait(disposals);
+        expect(fakeDisposed, isTrue);
+      },
+    );
   });
 }

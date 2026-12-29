@@ -79,7 +79,7 @@ class _CircuitryExampleAppState extends State<CircuitryExampleApp> {
         pageBuilder: (ctx, _, _) => builder(ctx),
       ),
       home: CircuitProvider(
-        wires: _wires,
+        wires: () => _wires,
         builder: (context, state) => switch (state) {
           CircuitBuilding() => const Center(
             child: Directionality(

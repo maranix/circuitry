@@ -5,6 +5,13 @@ import 'package:circuitry_flutter/src/circuit_state.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+/// Signature for a builder callback that creates a list of [CircuitWire] recipes.
+///
+/// Evaluated once per [CircuitProvider.new] lifecycle (on mount, and again only
+/// if [CircuitProvider.tag] changes) so inline closures inside `build()` do not
+/// trigger spurious circuit teardowns or recompilations on parent rebuilds.
+typedef CircuitWiresBuilder = List<CircuitWire> Function();
+
 /// Signature for a builder callback that creates a widget tree based on the current [CircuitState].
 ///
 /// Used by [CircuitProvider.new] to reactively render different UI representations
@@ -25,6 +32,15 @@ typedef CircuitStateListener = void Function(
   CircuitState state,
 );
 
+/// Signature for a callback invoked when a [Circuit] begins asynchronous disposal.
+///
+/// Because Flutter's [State.dispose] is synchronous, [CircuitProvider.new] initiates
+/// [Circuit.dispose] without awaiting it. Providing [onDisposing] lets callers
+/// (such as widget tests) capture and await the returned [Future] or inspect
+/// disposal failures explicitly instead of calling `.ignore()`. Attach any error
+/// handler synchronously inside [onDisposing] if disposal may throw.
+typedef CircuitDisposalCallback = void Function(Future<void> disposal);
+
 /// A widget that provides a [Circuit] dependency injection container to its descendants.
 ///
 /// [CircuitProvider] acts as the composition root bridge between Circuitry's
@@ -39,13 +55,11 @@ typedef CircuitStateListener = void Function(
 /// ## Modes of Operation
 ///
 /// 1. **Asynchronous DAG Compilation ([CircuitProvider])**:
-///    Compiles a list of declarative [CircuitWire] recipes into a [Circuit]
-///    container. This constructor manages the full asynchronous lifecycle:
-///    it executes parallel topological wave resolution for [AsyncWire]s,
-///    notifies its [builder] of state transitions ([CircuitBuilding],
-///    [CircuitReady], [CircuitFailure]), and automatically disposes all
-///    resolved singletons in reverse topological order when removed from the
-///    widget tree or when [wires] change.
+///    Evaluates a [wires] builder callback (and optional [overrides] builder) once
+///    in `initState` and compiles the resulting recipes into a [Circuit].
+///    Ordinary parent rebuilds never re-run the builder or recompile the circuit;
+///    only changing [tag] (or replacing the widget's [Key]) triggers teardown and
+///    recompilation.
 ///
 /// 2. **Synchronous Value Injection ([CircuitProvider.value])**:
 ///    Injects a pre-built [Circuit] directly into the widget subtree.
@@ -59,7 +73,7 @@ typedef CircuitStateListener = void Function(
 ///
 /// ```dart
 /// CircuitProvider(
-///   wires: [
+///   wires: () => [
 ///     Wire(DatabaseConfig.new),
 ///     AsyncWire.takes<DatabaseConfig>().to(DatabaseService.connect),
 ///     Wire.takes<DatabaseService>().to(UserRepository.new),
@@ -83,11 +97,11 @@ typedef CircuitStateListener = void Function(
 ///
 /// CircuitProvider(
 ///   tag: Scope.global,
-///   wires: [Wire(GlobalAuthService.new)],
+///   wires: () => [Wire(GlobalAuthService.new)],
 ///   builder: (context, state) => switch (state) {
 ///     CircuitReady() => CircuitProvider(
 ///       tag: Scope.feature,
-///       wires: [Wire(FeatureViewModel.new)],
+///       wires: () => [Wire(FeatureViewModel.new)],
 ///       builder: (context, state) => switch (state) {
 ///         CircuitReady() => const FeatureScreen(),
 ///         _ => const SizedBox(),
@@ -156,7 +170,14 @@ typedef CircuitStateListener = void Function(
 /// * [CircuitWire], the base class for synchronous and asynchronous wire recipes.
 /// * [CircuitState], the sealed state hierarchy yielded to [builder].
 sealed class const CircuitProvider._({super.key}) extends StatelessWidget {
-  /// Asynchronously compiles [wires] into a [Circuit] and yields reactive [CircuitState] to [builder].
+  /// Evaluates [wires] (and optional [overrides]) once per lifecycle, compiles them
+  /// into a [Circuit], and yields reactive [CircuitState] to [builder].
+  ///
+  /// Because [wires] and [overrides] are builder callbacks evaluated once in
+  /// `initState`, passing inline closures inside `build()` does not trigger
+  /// recompilation on ordinary parent rebuilds. The active circuit is torn down
+  /// and rebuilt only when [tag] changes, or when this widget is replaced via a
+  /// different [Key] (such as `ValueKey(session.userId)`).
   ///
   /// Optionally accepts a [listener] callback invoked whenever [CircuitState] transitions
   /// (e.g. entering [CircuitReady], [CircuitFailure], or restarting compilation). Callbacks are
@@ -170,25 +191,18 @@ sealed class const CircuitProvider._({super.key}) extends StatelessWidget {
   /// release modes, DevTools labeling in [CircuitRegistry] is a complete no-op and is stripped by
   /// the compiler.
   ///
-  /// During initialization, [AsyncWire] singletons are resolved concurrently in
-  /// topological waves. While compilation is in flight, [builder] receives a
-  /// [CircuitBuilding] state. Once all wave dependencies settle, [builder] receives
-  /// [CircuitReady] carrying the active [Circuit]. If any factory throws or DAG validation
-  /// fails (e.g., circular dependencies or missing wires), [builder] receives [CircuitFailure].
-  ///
-  /// When this widget is unmounted from the tree or when [wires] changes, the
-  /// resolved [Circuit] is automatically disposed in reverse topological order,
-  /// executing all registered `onDispose` hooks.
-  ///
-  /// If [wires] changes while compilation is still in flight, the superseded build
-  /// is cancelled and any partially resolved singletons are safely discarded. If the
-  /// new [wires] list contains the same wire elements (compared using [listEquals]),
-  /// compilation is not restarted and the existing circuit is preserved.
+  /// Optionally accepts an [onDisposing] callback invoked whenever a compiled [Circuit]
+  /// starts disposing (on unmount, when [tag] changes, or when a superseded in-flight
+  /// build completes). When provided, the disposal [Future] is passed directly without
+  /// calling `.ignore()`, allowing callers and widget tests to await completion or observe
+  /// [DisposalException]. When omitted, `.ignore()` is called on the disposal future.
   const factory({
     Key? key,
     Enum? tag,
-    required List<CircuitWire> wires,
+    required CircuitWiresBuilder wires,
+    CircuitWiresBuilder? overrides,
     CircuitStateListener? listener,
+    CircuitDisposalCallback? onDisposing,
     required CircuitStateWidgetBuilder builder,
   }) = _CircuitWireProvider;
 
@@ -305,13 +319,15 @@ final class const _CircuitValueProvider({
 /// Internal [CircuitProvider] implementation that manages asynchronous compilation of [wires].
 ///
 /// Backs the default [CircuitProvider.new] constructor. It delegates to the stateful
-/// [_CircuitWireStateful] widget to handle asynchronous DAG compilation, cancellation on input
+/// [_CircuitWireStateful] widget to handle asynchronous DAG compilation, cancellation on tag
 /// updates, and automatic reverse topological disposal on unmount.
 final class const _CircuitWireProvider({
   super.key,
   final Enum? tag,
-  required final List<CircuitWire> wires,
+  required final CircuitWiresBuilder wires,
+  final CircuitWiresBuilder? overrides,
   final CircuitStateListener? listener,
+  final CircuitDisposalCallback? onDisposing,
   required final CircuitStateWidgetBuilder builder,
 }) extends CircuitProvider {
   this : super._();
@@ -321,7 +337,9 @@ final class const _CircuitWireProvider({
     return _CircuitWireStateful(
       tag: tag,
       wires: wires,
+      overrides: overrides,
       listener: listener,
+      onDisposing: onDisposing,
       builder: builder,
     );
   }
@@ -330,8 +348,10 @@ final class const _CircuitWireProvider({
 /// Internal stateful host widget that tracks compilation lifecycle and epoch state for [wires].
 final class const _CircuitWireStateful({
   final Enum? tag,
-  required final List<CircuitWire> wires,
+  required final CircuitWiresBuilder wires,
+  final CircuitWiresBuilder? overrides,
   final CircuitStateListener? listener,
+  final CircuitDisposalCallback? onDisposing,
   required final CircuitStateWidgetBuilder builder,
 }) extends StatefulWidget {
   @override
@@ -341,7 +361,7 @@ final class const _CircuitWireStateful({
 /// State object managing asynchronous DAG compilation, race condition prevention, and disposal.
 ///
 /// Maintains a `_compilationEpoch` counter to detect and discard stale compilation results
-/// when [widget.wires] changes in [didUpdateWidget] or when this state is unmounted.
+/// when [widget.tag] changes in [didUpdateWidget] or when this state is unmounted.
 class _CircuitWireStatefulState extends State<_CircuitWireStateful> {
   CircuitState _state = const .building();
   Circuit? _circuit;
@@ -356,9 +376,10 @@ class _CircuitWireStatefulState extends State<_CircuitWireStateful> {
   @override
   void didUpdateWidget(covariant _CircuitWireStateful oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!listEquals(widget.wires, oldWidget.wires)) {
-      _circuit?.dispose().ignore();
+    if (widget.tag != oldWidget.tag) {
+      final previous = _circuit;
       _circuit = null;
+      if (previous != null) _disposeCircuit(previous);
       setState(() {
         _state = const .building();
       });
@@ -369,11 +390,16 @@ class _CircuitWireStatefulState extends State<_CircuitWireStateful> {
         if (mounted) widget.listener?.call(context, buildingState);
       });
       _startCompilation();
-    } else if (widget.tag != oldWidget.tag) {
-      final circuit = _circuit;
-      if (circuit != null && kDebugMode) {
-        CircuitRegistry.instance.setDebugTag(circuit, widget.tag?.toString());
-      }
+    }
+  }
+
+  void _disposeCircuit(Circuit circuit) {
+    final disposal = circuit.dispose();
+    final callback = widget.onDisposing;
+    if (callback != null) {
+      callback(disposal);
+    } else {
+      disposal.ignore();
     }
   }
 
@@ -381,10 +407,12 @@ class _CircuitWireStatefulState extends State<_CircuitWireStateful> {
 
   void _startCompilation() {
     final currentEpoch = ++_compilationEpoch;
-    Circuit.build(widget.wires, debugTag: _debugTag).then(
+    final wires = widget.wires();
+    final overrides = widget.overrides?.call() ?? const [];
+    Circuit.build(wires, overrides: overrides, debugTag: _debugTag).then(
       (circuit) {
         if (!mounted || currentEpoch != _compilationEpoch) {
-          circuit.dispose().ignore();
+          _disposeCircuit(circuit);
           return;
         }
         _circuit = circuit;
@@ -409,7 +437,9 @@ class _CircuitWireStatefulState extends State<_CircuitWireStateful> {
   @override
   void dispose() {
     _compilationEpoch++;
-    _circuit?.dispose().ignore();
+    final circuit = _circuit;
+    _circuit = null;
+    if (circuit != null) _disposeCircuit(circuit);
     super.dispose();
   }
 
