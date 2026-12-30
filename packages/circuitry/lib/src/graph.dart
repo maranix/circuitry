@@ -8,7 +8,10 @@ import 'package:circuitry/src/wire.dart';
 ///
 /// Encapsulates DAG compilation, static validation (duplicate keys, missing dependencies,
 /// cycle detection), topological depth analysis, and dependency/dependent queries.
-final class CircuitGraph(final List<CircuitWire> wires) {
+final class CircuitGraph(
+  final List<CircuitWire> wires, {
+  final Set<WireKey> parentKeys = const {},
+}) {
   Map<WireKey, CircuitWire>? _wireMap;
   Map<WireKey, int>? _levels;
   int? _maxLevel;
@@ -205,12 +208,19 @@ final class CircuitGraph(final List<CircuitWire> wires) {
     return .unmodifiable(result);
   }
 
-  /// Validates that no duplicate wire keys are registered.
+  /// Validates that no duplicate wire keys are registered locally or collide with [parentKeys].
   ///
-  /// Throws [DuplicateWireException] if multiple wires share the same [WireKey].
+  /// Throws [DuplicateWireException] if multiple wires share the same [WireKey]
+  /// or if a wire shadows a key owned by an ancestor scope.
   void validateDuplicates() {
     final seen = <WireKey>{};
     for (final wire in wires) {
+      if (parentKeys.contains(wire.key)) {
+        throw DuplicateWireException(
+          'Wire key ${formatWireKey(wire.key)} is already registered in an ancestor scope.',
+          key: wire.key,
+        );
+      }
       if (!seen.add(wire.key)) {
         throw DuplicateWireException(
           'Duplicate wire registered for key ${formatWireKey(wire.key)}.',
@@ -220,14 +230,14 @@ final class CircuitGraph(final List<CircuitWire> wires) {
     }
   }
 
-  /// Validates that all declared dependencies exist in the graph.
+  /// Validates that all declared dependencies exist locally or in [parentKeys].
   ///
   /// Throws [MissingWireException] if any dependency key is missing.
   void validateDependencies([Map<WireKey, CircuitWire>? lookupMap]) {
     final map = lookupMap ?? _lookupMap();
     for (final wire in map.values) {
       for (final depKey in wire.dependencies) {
-        if (!map.containsKey(depKey)) {
+        if (!map.containsKey(depKey) && !parentKeys.contains(depKey)) {
           throw MissingWireException(
             'Missing wire for dependency ${formatWireKey(depKey)} required by ${formatWireKey(wire.key)}.',
             missingKey: depKey,
@@ -298,9 +308,10 @@ final class CircuitGraph(final List<CircuitWire> wires) {
         levels[key] = 0;
         return 0;
       }
-      var maxDep = 0;
+      var maxDep = -1;
       for (final depKey in wire.dependencies) {
-        final depLevel = computeLevel(depKey);
+        // Ancestor keys are already compiled in an immutable parent scope.
+        final depLevel = map.containsKey(depKey) ? computeLevel(depKey) : -1;
         if (depLevel > maxDep) {
           maxDep = depLevel;
         }

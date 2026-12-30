@@ -1171,4 +1171,132 @@ void main() {
       },
     );
   });
+
+  group('parent.scope', () {
+    test(
+      'resolves parent and grandparent dependencies without re-initializing',
+      () async {
+        var dbCreated = 0;
+        var userCreated = 0;
+        final root = await Circuit.build([
+          AsyncWire<DatabaseService>(() async {
+            dbCreated++;
+            return DatabaseService('root.db');
+          }),
+        ]);
+        final mid = await root.scope([
+          Wire.takes<DatabaseService>().to((db) {
+            userCreated++;
+            return UserService(db);
+          }),
+        ]);
+        final leaf = await mid.scope([
+          Wire.takes<UserService>().takes<DatabaseService>().to(
+            (deps) => _ScopedConsumer(deps.$1, deps.$2),
+          ),
+        ]);
+
+        final consumer = leaf.get<_ScopedConsumer>();
+        expect(consumer.db.path, equals('root.db'));
+        expect(identical(consumer.user, mid.get<UserService>()), isTrue);
+        expect(identical(consumer.db, root.get<DatabaseService>()), isTrue);
+        expect(dbCreated, equals(1));
+        expect(userCreated, equals(1));
+
+        await leaf.dispose();
+        await mid.dispose();
+        await root.dispose();
+      },
+    );
+
+    test(
+      'throws DuplicateWireException when shadowing an ancestor key',
+      () async {
+        final root = await Circuit.build([
+          Wire(() => DatabaseService('root.db')),
+        ]);
+        final child = await root.scope([
+          Wire.takes<DatabaseService>().to(UserService.new),
+        ]);
+
+        await expectLater(
+          () => child.scope([Wire(() => DatabaseService('shadow.db'))]),
+          throwsA(
+            isA<DuplicateWireException>().having(
+              (e) => e.key,
+              'key',
+              equals((DatabaseService, null)),
+            ),
+          ),
+        );
+
+        await child.dispose();
+        await root.dispose();
+      },
+    );
+
+    test(
+      'throws MissingWireException when dependency is missing from all scopes',
+      () async {
+        final root = await Circuit.build([
+          Wire(() => DatabaseService('root.db')),
+        ]);
+
+        await expectLater(
+          () => root.scope([
+            Wire.takes<UserService>().to(
+              (u) => _ScopedConsumer(u, DatabaseService('x')),
+            ),
+          ]),
+          throwsA(isA<MissingWireException>()),
+        );
+
+        await root.dispose();
+      },
+    );
+
+    test('disposing child disposes only child-owned instances', () async {
+      final disposed = <String>[];
+      final root = await Circuit.build([
+        Wire<DatabaseService>(
+          () => DatabaseService('root.db'),
+          onDispose: (_) => disposed.add('root-db'),
+        ),
+      ]);
+      final child = await root.scope([
+        Wire.takes<DatabaseService>().to(
+          UserService.new,
+          onDispose: (_) => disposed.add('child-user'),
+        ),
+      ]);
+
+      child.get<UserService>();
+      await child.dispose();
+
+      expect(disposed, equals(['child-user']));
+      expect(root.isDisposed, isFalse);
+      expect(root.get<DatabaseService>().path, equals('root.db'));
+
+      await root.dispose();
+      expect(disposed, equals(['child-user', 'root-db']));
+    });
+
+    test('disposing parent while child is active throws StateError', () async {
+      final root = await Circuit.build([
+        Wire(() => DatabaseService('root.db')),
+      ]);
+      final child = await root.scope([
+        Wire.takes<DatabaseService>().to(UserService.new),
+      ]);
+
+      await expectLater(root.dispose(), throwsStateError);
+      expect(root.isDisposed, isFalse);
+
+      await child.dispose();
+      await root.dispose();
+      expect(root.isDisposed, isTrue);
+    });
+  });
 }
+
+final class _ScopedConsumer(final UserService user, final DatabaseService db);

@@ -9,10 +9,11 @@ import 'package:circuitry/src/wire.dart';
 
 /// A dependency injection container managing lazy synchronous singletons
 /// and asynchronously resolved dependencies backed by a Directed Acyclic Graph (DAG).
-final class Circuit._(final CircuitGraph _graph) {
+final class Circuit._(final CircuitGraph _graph, [final Circuit? _parent]) {
   final Map<WireKey, Object?> _instances = {};
   final Map<Type, Object?> _untaggedInstances = {};
   final Set<WireKey> _creating = {};
+  final Set<Circuit> _children = {};
   final List<WireDisposalError> _lateDisposalErrors = [];
   bool _isDisposed = false;
   Future<void>? _disposeFuture;
@@ -20,15 +21,20 @@ final class Circuit._(final CircuitGraph _graph) {
   /// The compiled [CircuitGraph] backing this container.
   CircuitGraph get graph => _graph;
 
+  /// The parent scope of this circuit, or `null` if this is a root circuit.
+  Circuit? get parent => _parent;
+
   /// Returns an on-demand [CircuitIntrospection] snapshot inspecting this circuit.
   CircuitIntrospection inspect() => CircuitIntrospection.of(this);
 
   /// Whether this circuit has been shut down via [dispose].
   bool get isDisposed => _isDisposed;
 
-  /// Whether the wire for [key] has been instantiated on an active circuit.
+  /// Whether the wire for [key] has been instantiated in this circuit or an ancestor scope.
   bool isKeyInitialized(WireKey key) =>
-      !_isDisposed && _instances.containsKey(key);
+      !_isDisposed &&
+      (_instances.containsKey(key) ||
+          (_parent?.isKeyInitialized(key) ?? false));
 
   /// Whether the untagged wire of type [T] has been instantiated.
   bool isInitialized<T>() => isKeyInitialized((T, null));
@@ -52,12 +58,32 @@ final class Circuit._(final CircuitGraph _graph) {
   /// using [Future.wait] with fail-fast error handling. Any build failure throws
   /// [CircuitBuildException] containing the failing key, wave level, original cause,
   /// stack trace, and any disposal errors encountered during rollback.
-  static Future<Circuit> build(
-    List<CircuitWire> wires, {
+  static Future<Circuit> build(List<CircuitWire> wires, {String? debugTag}) {
+    final graph = CircuitGraph(wires)..compile();
+    return _buildCompiled(graph, debugTag: debugTag);
+  }
+
+  /// Creates a child scope inheriting all wires from this circuit and its ancestors.
+  ///
+  /// Dependencies declared in [wires] are validated against `local ∪ ancestor` keys.
+  /// Declaring a wire whose key already exists in an ancestor scope throws
+  /// [DuplicateWireException] (no silent shadowing).
+  ///
+  /// Disposing the returned child scope disposes **only** instances owned by the child.
+  /// Attempting to dispose this parent while the child is still active throws [StateError].
+  Future<Circuit> scope(List<CircuitWire> wires, {String? debugTag}) {
+    _checkNotDisposed();
+    final graph = CircuitGraph(wires, parentKeys: _allKeys())..compile();
+    return _buildCompiled(graph, parent: this, debugTag: debugTag);
+  }
+
+  static Future<Circuit> _buildCompiled(
+    CircuitGraph graph, {
+    Circuit? parent,
     String? debugTag,
   }) async {
-    final graph = CircuitGraph(wires)..compile();
-    final circuit = Circuit._(graph);
+    final circuit = Circuit._(graph, parent);
+    parent?._children.add(circuit);
 
     if (isDebugMode) {
       CircuitRegistry.instance.onCircuitBuilding(circuit, debugTag: debugTag);
@@ -144,6 +170,10 @@ final class Circuit._(final CircuitGraph _graph) {
 
     final wire = _graph.wireMap[key];
     if (wire == null) {
+      final parent = _parent;
+      if (parent != null && parent._containsKey(key)) {
+        return parent._getByKey(key);
+      }
       throw WireNotFoundException(
         'Wire for key ${formatWireKey(key)} not found in circuit.',
         key: key,
@@ -252,6 +282,7 @@ final class Circuit._(final CircuitGraph _graph) {
   /// Disposes this circuit in idempotent reverse topological waves (leaves -> roots),
   /// awaiting [onDispose] callbacks in parallel waves.
   ///
+  /// Throws [StateError] if any child scopes created via [scope] are still active.
   /// Aggregates all disposal failures into a [DisposalException] with exact [WireKey]
   /// and wave attribution.
   /// Repeated calls after completion are safe no-ops.
@@ -264,11 +295,18 @@ final class Circuit._(final CircuitGraph _graph) {
       }
       return;
     }
+    if (_children.isNotEmpty) {
+      throw StateError(
+        'Cannot dispose Circuit while ${_children.length} child scope(s) are still active. '
+        'Dispose all child scopes before disposing their parent.',
+      );
+    }
     return _disposeFuture = _performDispose();
   }
 
   Future<void> _performDispose() async {
     _isDisposed = true;
+    _parent?._children.remove(this);
     if (isDebugMode) {
       CircuitRegistry.instance.onCircuitDisposed(this);
     }
@@ -314,6 +352,25 @@ final class Circuit._(final CircuitGraph _graph) {
         entries: .unmodifiable(entries),
       );
     }
+  }
+
+  Set<WireKey> _allKeys() {
+    final keys = <WireKey>{};
+    Circuit? current = this;
+    while (current != null) {
+      keys.addAll(current._graph.wireMap.keys);
+      current = current._parent;
+    }
+    return keys;
+  }
+
+  bool _containsKey(WireKey key) {
+    Circuit? current = this;
+    while (current != null) {
+      if (current._graph.wireMap.containsKey(key)) return true;
+      current = current._parent;
+    }
+    return false;
   }
 
   void _checkNotDisposed() {
