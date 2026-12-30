@@ -2,6 +2,11 @@
 
 ## Next
 
+- `redesign/0.6.0` umbrella (SDK `^3.14.0`, see [docs/redesign.md](redesign.md)):
+  - PR 1 (`feat/core-structured-errors`): `WireDisposalError`, `CircuitBuildException`, attributed `DisposalException.entries`, stop swallowing rollback & late-wire disposal errors.
+  - PR 2: Native `parent.scope(wires)` in `packages/circuitry`.
+  - PR 3: `WireToken<T>` keying redesign.
+
 ## Done this release
 
 - Deprecate `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` in favor of `CircuitRegistry.instance.registerVmServiceExtensions()` / `unregisterVmServiceExtensions()`, fixing the `dev_dependencies` import trap and documenting pure-Dart `assert` and Flutter `kDebugMode` guards across READMEs, `website/`, and `docs/`.

@@ -373,11 +373,17 @@ void main() {
           }),
         ]),
         throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('wave 2'),
-          ),
+          isA<CircuitBuildException>()
+              .having((e) => e.waveLevel, 'waveLevel', equals(2))
+              .having(
+                (e) => e.cause,
+                'cause',
+                isA<StateError>().having(
+                  (e) => e.message,
+                  'message',
+                  contains('wave 2'),
+                ),
+              ),
         ),
       );
 
@@ -404,10 +410,14 @@ void main() {
       await expectLater(
         buildFuture,
         throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            equals('Fast wave failure'),
+          isA<CircuitBuildException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              equals('Fast wave failure'),
+            ),
           ),
         ),
       );
@@ -442,10 +452,14 @@ void main() {
       await expectLater(
         buildFuture,
         throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            equals('Mid-wave error'),
+          isA<CircuitBuildException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              equals('Mid-wave error'),
+            ),
           ),
         ),
       );
@@ -476,10 +490,14 @@ void main() {
       await expectLater(
         buildFuture,
         throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            equals('Initial failure'),
+          isA<CircuitBuildException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              equals('Initial failure'),
+            ),
           ),
         ),
       );
@@ -1068,5 +1086,89 @@ void main() {
         throwsA(isA<CircularDependencyException>()),
       );
     });
+  });
+
+  group('structured build and disposal failures', () {
+    test('wraps async build failure in CircuitBuildException with key, wave, cause, and rollback errors', () async {
+      final rootError = StateError('boom');
+      const rollbackError = FormatException('close failed');
+
+      Future<UserService> failUser(DatabaseService _) async => throw rootError;
+
+      await expectLater(
+        () => Circuit.build([
+          AsyncWire<DatabaseService>(
+            () async => DatabaseService('open.db'),
+            onDispose: (_) => throw rollbackError,
+          ),
+          AsyncWire.takes<DatabaseService>().to(failUser),
+        ]),
+        throwsA(
+          isA<CircuitBuildException>()
+              .having(
+                (e) => e.failingKey,
+                'failingKey',
+                equals((UserService, null)),
+              )
+              .having((e) => e.waveLevel, 'waveLevel', equals(1))
+              .having(
+                (e) => e.dependencyPath,
+                'dependencyPath',
+                equals([(DatabaseService, null), (UserService, null)]),
+              )
+              .having((e) => e.cause, 'cause', same(rootError))
+              .having((e) => e.rollbackErrors, 'rollbackErrors', hasLength(1))
+              .having(
+                (e) => e.rollbackErrors.single.key,
+                'rollbackErrors.single.key',
+                equals((DatabaseService, null)),
+              )
+              .having(
+                (e) => e.rollbackErrors.single.waveLevel,
+                'rollbackErrors.single.waveLevel',
+                equals(0),
+              )
+              .having(
+                (e) => e.rollbackErrors.single.error,
+                'rollbackErrors.single.error',
+                same(rollbackError),
+              ),
+        ),
+      );
+    });
+
+    test(
+      'DisposalException attributes each error to its wire key and wave level',
+      () async {
+        final err = StateError('teardown failed');
+        final circuit = await Circuit.build([
+          Wire<DatabaseService>(
+            () => DatabaseService('root.db'),
+            onDispose: (_) => throw err,
+          ),
+          Wire.takes<DatabaseService>().to(UserService.new),
+        ]);
+        circuit.get<UserService>();
+
+        await expectLater(
+          circuit.dispose(),
+          throwsA(
+            isA<DisposalException>()
+                .having((e) => e.entries, 'entries', hasLength(1))
+                .having(
+                  (e) => e.entries.single.key,
+                  'key',
+                  equals((DatabaseService, null)),
+                )
+                .having(
+                  (e) => e.entries.single.waveLevel,
+                  'waveLevel',
+                  equals(0),
+                )
+                .having((e) => e.entries.single.error, 'error', same(err)),
+          ),
+        );
+      },
+    );
   });
 }

@@ -13,6 +13,7 @@ final class Circuit._(final CircuitGraph _graph) {
   final Map<WireKey, Object?> _instances = {};
   final Map<Type, Object?> _untaggedInstances = {};
   final Set<WireKey> _creating = {};
+  final List<WireDisposalError> _lateDisposalErrors = [];
   bool _isDisposed = false;
   Future<void>? _disposeFuture;
 
@@ -48,7 +49,9 @@ final class Circuit._(final CircuitGraph _graph) {
   /// - Circular dependencies -> throws [CircularDependencyException]
   ///
   /// Once validated, all [AsyncWire]s are resolved in parallel topological waves
-  /// using [Future.wait] with fail-fast error handling.
+  /// using [Future.wait] with fail-fast error handling. Any build failure throws
+  /// [CircuitBuildException] containing the failing key, wave level, original cause,
+  /// stack trace, and any disposal errors encountered during rollback.
   static Future<Circuit> build(
     List<CircuitWire> wires, {
     String? debugTag,
@@ -66,22 +69,44 @@ final class Circuit._(final CircuitGraph _graph) {
         CircuitRegistry.instance.onCircuitReady(circuit, debugTag: debugTag);
       }
       return circuit;
-    } catch (error) {
+    } catch (error, stackTrace) {
       // Emit the failure while the circuit is still registered; disposal below
       // unregisters it, which would otherwise suppress this event.
+      final failure = error is _WireBuildFailure
+          ? error
+          : _WireBuildFailure(
+              key: (Circuit, null),
+              waveLevel: 0,
+              error: error,
+              stackTrace: stackTrace,
+            );
       if (isDebugMode) {
         CircuitRegistry.instance.onCircuitFailed(
           circuit,
-          error,
+          failure.error,
           debugTag: debugTag,
         );
       }
+
+      final rollbackErrors = <WireDisposalError>[];
       try {
         await circuit.dispose();
-      } catch (_) {
-        // Suppress secondary disposal errors so original build failure is preserved.
+      } on DisposalException catch (disposalError) {
+        rollbackErrors.addAll(disposalError.entries);
       }
-      rethrow;
+      rollbackErrors.addAll(circuit._lateDisposalErrors);
+      circuit._lateDisposalErrors.clear();
+
+      throw CircuitBuildException(
+        'Failed to build wire ${formatWireKey(failure.key)} at wave ${failure.waveLevel}: ${failure.error}'
+        '${rollbackErrors.isEmpty ? '' : ' (${rollbackErrors.length} rollback disposal error(s))'}',
+        failingKey: failure.key,
+        waveLevel: failure.waveLevel,
+        dependencyPath: failure.dependencyPath,
+        cause: failure.error,
+        causeStackTrace: failure.stackTrace,
+        rollbackErrors: .unmodifiable(rollbackErrors),
+      );
     }
   }
 
@@ -177,12 +202,30 @@ final class Circuit._(final CircuitGraph _graph) {
 
       await Future.wait(
         asyncWires.map((wire) async {
-          final instance = await wire.connect(this);
+          final Object? instance;
+          try {
+            instance = await wire.connect(this);
+          } catch (error, stackTrace) {
+            throw _WireBuildFailure(
+              key: wire.key,
+              waveLevel: level,
+              dependencyPath: _buildDependencyPath(wire.key),
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
           if (_isDisposed) {
             try {
               await wire.disposeInstance(instance);
-            } catch (_) {
-              // Suppress disposal errors during teardown of late-resolving wire.
+            } catch (error, stackTrace) {
+              _lateDisposalErrors.add(
+                WireDisposalError(
+                  key: wire.key,
+                  waveLevel: level,
+                  error: error,
+                  stackTrace: stackTrace,
+                ),
+              );
             }
           } else {
             _cacheInstance(wire.key, instance);
@@ -200,10 +243,17 @@ final class Circuit._(final CircuitGraph _graph) {
     }
   }
 
+  List<WireKey> _buildDependencyPath(WireKey key) {
+    final wire = _graph.wireMap[key];
+    if (wire == null || wire.dependencies.isEmpty) return const [];
+    return .unmodifiable([...wire.dependencies, key]);
+  }
+
   /// Disposes this circuit in idempotent reverse topological waves (leaves -> roots),
   /// awaiting [onDispose] callbacks in parallel waves.
   ///
-  /// Aggregates all disposal failures into a [DisposalException].
+  /// Aggregates all disposal failures into a [DisposalException] with exact [WireKey]
+  /// and wave attribution.
   /// Repeated calls after completion are safe no-ops.
   Future<void> dispose() async {
     if (_disposeFuture != null) {
@@ -223,8 +273,7 @@ final class Circuit._(final CircuitGraph _graph) {
       CircuitRegistry.instance.onCircuitDisposed(this);
     }
 
-    final errors = <Object>[];
-    final stackTraces = <StackTrace>[];
+    final entries = <WireDisposalError>[];
 
     try {
       for (var level = _graph.maxLevel; level >= 0; level--) {
@@ -241,8 +290,14 @@ final class Circuit._(final CircuitGraph _graph) {
               final instance = _instances[wire.key];
               await wire.disposeInstance(instance);
             } catch (error, stackTrace) {
-              errors.add(error);
-              stackTraces.add(stackTrace);
+              entries.add(
+                WireDisposalError(
+                  key: wire.key,
+                  waveLevel: level,
+                  error: error,
+                  stackTrace: stackTrace,
+                ),
+              );
             }
           }),
         );
@@ -252,11 +307,11 @@ final class Circuit._(final CircuitGraph _graph) {
       _instances.clear();
     }
 
-    if (errors.isNotEmpty) {
+    if (entries.isNotEmpty) {
       throw DisposalException(
-        'Circuit disposal encountered ${errors.length} error(s).',
-        errors: .unmodifiable(errors),
-        stackTraces: .unmodifiable(stackTraces),
+        'Circuit disposal encountered ${entries.length} error(s): '
+        '${entries.map((e) => '${formatWireKey(e.key)} (wave ${e.waveLevel})').join(', ')}.',
+        entries: .unmodifiable(entries),
       );
     }
   }
@@ -269,3 +324,11 @@ final class Circuit._(final CircuitGraph _graph) {
     }
   }
 }
+
+final class const _WireBuildFailure({
+  required final WireKey key,
+  required final int waveLevel,
+  final List<WireKey> dependencyPath = const [],
+  required final Object error,
+  required final StackTrace stackTrace,
+});
