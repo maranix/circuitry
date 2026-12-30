@@ -130,37 +130,34 @@ void main() {
       },
     );
 
-    test(
-      'throws DuplicateWireException when registering duplicate tagged wires',
-      () async {
-        expect(
-          () => Circuit.build([
-            Wire.tag(() => DatabaseService('prod1'), tag: Environment.prod),
-            Wire.tag(() => DatabaseService('prod2'), tag: Environment.prod),
-          ]),
-          throwsA(
-            isA<DuplicateWireException>().having(
-              (e) => e.key,
-              'key',
-              equals((DatabaseService, Environment.prod)),
-            ),
+    test('throws DuplicateWireException when registering duplicate tokenized wires', () async {
+      const prodToken = WireToken<DatabaseService>('prod');
+      expect(
+        () => Circuit.build([
+          Wire(() => DatabaseService('prod1'), token: prodToken),
+          Wire(() => DatabaseService('prod2'), token: prodToken),
+        ]),
+        throwsA(
+          isA<DuplicateWireException>().having(
+            (e) => e.key,
+            'key',
+            equals((DatabaseService, prodToken)),
           ),
-        );
-      },
-    );
+        ),
+      );
+    });
 
     test(
-      'allows untagged wire and tagged wire of same underlying type',
+      'allows untagged wire and tokenized wire of same underlying type',
       () async {
+        const prodToken = WireToken<DatabaseService>('prod');
         final circuit = await Circuit.build([
           Wire(() => DatabaseService('default.db')),
-          Wire.tag(() => DatabaseService('prod.db'), tag: Environment.prod),
+          Wire(() => DatabaseService('prod.db'), token: prodToken),
         ]);
 
         final defaultDb = circuit.get<DatabaseService>();
-        final prodDb = circuit.getTagged<DatabaseService, Environment>(
-          Environment.prod,
-        );
+        final prodDb = circuit.get(prodToken);
 
         expect(defaultDb.path, equals('default.db'));
         expect(prodDb.path, equals('prod.db'));
@@ -168,18 +165,16 @@ void main() {
       },
     );
 
-    test('allows multiple distinct tags for same underlying type', () async {
+    test('allows multiple distinct tokens for same underlying type', () async {
+      const devToken = WireToken<DatabaseService>('dev');
+      const prodToken = WireToken<DatabaseService>('prod');
       final circuit = await Circuit.build([
-        Wire.tag(() => DatabaseService('dev.db'), tag: Environment.dev),
-        Wire.tag(() => DatabaseService('prod.db'), tag: Environment.prod),
+        Wire(() => DatabaseService('dev.db'), token: devToken),
+        Wire(() => DatabaseService('prod.db'), token: prodToken),
       ]);
 
-      final devDb = circuit.getTagged<DatabaseService, Environment>(
-        Environment.dev,
-      );
-      final prodDb = circuit.getTagged<DatabaseService, Environment>(
-        Environment.prod,
-      );
+      final devDb = circuit.get(devToken);
+      final prodDb = circuit.get(prodToken);
 
       expect(devDb.path, equals('dev.db'));
       expect(prodDb.path, equals('prod.db'));
@@ -653,13 +648,14 @@ void main() {
         ),
       );
 
+      const prodToken = WireToken<DatabaseService>('prod');
       expect(
-        () => circuit.getTagged<DatabaseService, Environment>(Environment.prod),
+        () => circuit.get(prodToken),
         throwsA(
           isA<WireNotFoundException>().having(
             (e) => e.key,
             'key',
-            equals((DatabaseService, Environment.prod)),
+            equals((DatabaseService, prodToken)),
           ),
         ),
       );
@@ -688,40 +684,22 @@ void main() {
     });
 
     test(
-      'isInitializedTagged returns true only for initialized tagged singletons',
+      'isInitialized returns true only for initialized tokenized singletons',
       () async {
+        const devToken = WireToken<DatabaseService>('dev');
+        const prodToken = WireToken<DatabaseService>('prod');
         final circuit = await Circuit.build([
-          Wire.tag(() => DatabaseService('dev.db'), tag: Environment.dev),
-          Wire.tag(() => DatabaseService('prod.db'), tag: Environment.prod),
+          Wire(() => DatabaseService('dev.db'), token: devToken),
+          Wire(() => DatabaseService('prod.db'), token: prodToken),
         ]);
 
-        expect(
-          circuit.isInitializedTagged<DatabaseService, Environment>(
-            Environment.dev,
-          ),
-          isFalse,
-        );
-        expect(
-          circuit.isInitializedTagged<DatabaseService, Environment>(
-            Environment.prod,
-          ),
-          isFalse,
-        );
+        expect(circuit.isInitialized(devToken), isFalse);
+        expect(circuit.isInitialized(prodToken), isFalse);
 
-        circuit.getTagged<DatabaseService, Environment>(Environment.dev);
+        circuit.get(devToken);
 
-        expect(
-          circuit.isInitializedTagged<DatabaseService, Environment>(
-            Environment.dev,
-          ),
-          isTrue,
-        );
-        expect(
-          circuit.isInitializedTagged<DatabaseService, Environment>(
-            Environment.prod,
-          ),
-          isFalse,
-        );
+        expect(circuit.isInitialized(devToken), isTrue);
+        expect(circuit.isInitialized(prodToken), isFalse);
       },
     );
   });
@@ -851,57 +829,45 @@ void main() {
       expect(circuit.isDisposed, isTrue);
     });
 
-    test(
-      'get and getTagged throw DisposedCircuitException after disposal',
-      () async {
-        final circuit = await Circuit.build([
-          Wire(() => DatabaseService('db')),
-          Wire.tag(() => DatabaseService('prod.db'), tag: Environment.prod),
-        ]);
+    test('get (untagged and tokenized) throws DisposedCircuitException after disposal', () async {
+      const prodToken = WireToken<DatabaseService>('prod');
+      final circuit = await Circuit.build([
+        Wire(() => DatabaseService('db')),
+        Wire(() => DatabaseService('prod.db'), token: prodToken),
+      ]);
 
-        await circuit.dispose();
+      await circuit.dispose();
 
-        expect(
-          () => circuit.get<DatabaseService>(),
-          throwsA(isA<DisposedCircuitException>()),
-        );
+      expect(
+        () => circuit.get<DatabaseService>(),
+        throwsA(isA<DisposedCircuitException>()),
+      );
 
-        expect(
-          () =>
-              circuit.getTagged<DatabaseService, Environment>(Environment.prod),
-          throwsA(isA<DisposedCircuitException>()),
-        );
-      },
-    );
+      expect(
+        () => circuit.get(prodToken),
+        throwsA(isA<DisposedCircuitException>()),
+      );
+    });
 
     test(
       'clears instance cache on dispose so instances can be garbage collected',
       () async {
+        const prodToken = WireToken<DatabaseService>('prod');
         final circuit = await Circuit.build([
           Wire(() => DatabaseService('db')),
-          Wire.tag(() => DatabaseService('prod.db'), tag: Environment.prod),
+          Wire(() => DatabaseService('prod.db'), token: prodToken),
         ]);
 
         circuit.get<DatabaseService>();
-        circuit.getTagged<DatabaseService, Environment>(Environment.prod);
+        circuit.get(prodToken);
 
         expect(circuit.isInitialized<DatabaseService>(), isTrue);
-        expect(
-          circuit.isInitializedTagged<DatabaseService, Environment>(
-            Environment.prod,
-          ),
-          isTrue,
-        );
+        expect(circuit.isInitialized(prodToken), isTrue);
 
         await circuit.dispose();
 
         expect(circuit.isInitialized<DatabaseService>(), isFalse);
-        expect(
-          circuit.isInitializedTagged<DatabaseService, Environment>(
-            Environment.prod,
-          ),
-          isFalse,
-        );
+        expect(circuit.isInitialized(prodToken), isFalse);
       },
     );
 
@@ -1007,18 +973,16 @@ void main() {
       },
     );
 
-    test('supports tagged actions via getTagged', () async {
+    test('supports tokenized actions via get(token)', () async {
+      const devToken = WireToken<CounterAction>('dev');
+      const prodToken = WireToken<CounterAction>('prod');
       final circuit = await Circuit.build([
-        TriggerWire.tag(CounterAction.new, tag: Environment.dev),
-        TriggerWire.tag(CounterAction.new, tag: Environment.prod),
+        TriggerWire(CounterAction.new, token: devToken),
+        TriggerWire(CounterAction.new, token: prodToken),
       ]);
 
-      final devCounter = circuit.getTagged<CounterAction, Environment>(
-        Environment.dev,
-      );
-      final prodCounter = circuit.getTagged<CounterAction, Environment>(
-        Environment.prod,
-      );
+      final devCounter = circuit.get(devToken);
+      final prodCounter = circuit.get(prodToken);
 
       expect(devCounter, isNot(same(prodCounter)));
       expect(devCounter(), equals(1));

@@ -1,7 +1,7 @@
 import 'package:circuitry/circuitry.dart';
 import 'package:test/test.dart';
 
-enum Environment { dev, prod }
+const devDbToken = WireToken<DatabaseService>('dev');
 
 final class ConfigService;
 final class DatabaseService;
@@ -31,7 +31,7 @@ void main() {
 
     test('toJson serializes descriptor fields into map', () {
       const descriptor = WireDescriptor(
-        key: (DatabaseService, Environment.dev),
+        key: (DatabaseService, devDbToken),
         dependencies: [(ConfigService, null)],
         isAsync: true,
         isAction: false,
@@ -40,7 +40,7 @@ void main() {
       );
 
       final json = descriptor.toJson();
-      expect(json['key'], equals('DatabaseService#Environment.dev'));
+      expect(json['key'], equals('DatabaseService#dev'));
       expect(json['dependencies'], equals(['ConfigService']));
       expect(json['isAsync'], isTrue);
       expect(json['isAction'], isFalse);

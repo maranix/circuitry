@@ -1,7 +1,8 @@
 import 'package:circuitry/circuitry.dart';
 
-/// Supported deployment environments for tagged dependencies.
-enum Environment { dev, prod }
+/// Typed qualifier tokens for multiple configurations of the same type.
+const devConfigToken = WireToken<DatabaseConfig>('dev');
+const prodConfigToken = WireToken<DatabaseConfig>('prod');
 
 /// Configuration class demonstrating primary constructors.
 final class const DatabaseConfig({
@@ -47,21 +48,20 @@ final class const UserService({
 }
 
 void main() async {
-  // 1. Declare wires with synchronous, asynchronous, and tagged dependencies
-  final devConfigWire = Wire.tag(
+  // 1. Declare wires with synchronous, asynchronous, and tokenized dependencies
+  final devConfigWire = Wire(
     () => const DatabaseConfig(host: 'localhost', port: 5432),
-    tag: Environment.dev,
+    token: devConfigToken,
   );
 
-  final prodConfigWire = Wire.tag(
+  final prodConfigWire = Wire(
     () => const DatabaseConfig(host: 'db.prod.internal', port: 5432),
-    tag: Environment.prod,
+    token: prodConfigToken,
   );
 
-  // Asynchronous wire taking tagged DatabaseConfig with an onDispose hook
-  final dbWire = AsyncWire.takesTagged<DatabaseConfig, Environment>(
-    Environment.prod,
-  ).to(DatabaseService.connect, onDispose: (db) => db.close());
+  // Asynchronous wire taking tokenized DatabaseConfig with an onDispose hook
+  final dbWire = AsyncWire.takes(prodConfigToken)
+      .to(DatabaseService.connect, onDispose: (db) => db.close());
 
   // Synchronous wire taking DatabaseService via constructor tear-off
   final authWire = Wire.takes<DatabaseService>().to(
@@ -87,10 +87,8 @@ void main() async {
   // ignore: avoid_print
   print('User status: ${userService.getUserStatus('user-42')}');
 
-  // 4. Tagged lookup with Dart dot-shorthands
-  final prodConfig = circuit.getTagged<DatabaseConfig, Environment>(
-    Environment.prod,
-  );
+  // 4. Tokenized lookup (type inferred from token)
+  final prodConfig = circuit.get(prodConfigToken);
   // ignore: avoid_print
   print('Connected to host: ${prodConfig.host}');
 

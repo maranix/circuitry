@@ -2,23 +2,33 @@ import 'dart:async';
 
 import 'package:circuitry/src/circuit.dart';
 
+/// A typed qualifier token uniquely identifying a dependency of type [T].
+///
+/// Equality is based on both the type parameter [T] and [name], so
+/// `const WireToken<String>('a') != const WireToken<int>('a')`.
+final class const WireToken<T>(final String name) {
+  /// The dependency [Type] carried by this token.
+  Type get type => T;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WireToken<Object?> && other.type == T && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(T, name);
+
+  @override
+  String toString() => '$T#$name';
+}
+
 /// A record tuple uniquely identifying a registered dependency in a [Circuit].
 ///
 /// Keys are represented as a pair containing the registered dependency [Type]
-/// and an optional [Enum] tag:
+/// and an optional typed [WireToken]:
 /// * **Untagged wire**: `(T, null)`
-/// * **Tagged wire**: `(T, tag)` where `tag is Enum`
-///
-/// Using enum tags enables concise Dart dot-shorthands (e.g. `tag: .dev`, `tag: .prod`)
-/// while preventing collisions between multiple registrations of the same underlying type.
-///
-/// ```dart
-/// enum Environment { dev, prod }
-///
-/// const untaggedKey = (DatabaseService, null);
-/// const devKey = (DatabaseService, Environment.dev);
-/// ```
-typedef WireKey = (Type type, Enum? tag);
+/// * **Tokenized wire**: `(T, token)` where `token is WireToken<T>`
+typedef WireKey = (Type type, WireToken<Object?>? token);
 
 /// Signature for a synchronous zero-dependency factory closure that constructs an instance of [T].
 ///
@@ -160,51 +170,28 @@ final class Wire<T>._({
   /// Connects this wire recipe to [circuit], resolving all declared dependencies synchronously and returning the singleton of type [T].
   T connect(Circuit circuit) => _create(circuit);
 
-  /// Creates an untagged synchronous wire with no dependencies.
+  /// Creates a synchronous wire with no dependencies.
   ///
   /// The [create] closure is evaluated lazily when the singleton is first requested
-  /// via `circuit.get<T>()`.
+  /// via `circuit.get<T>()` (or `circuit.get(token)` when [token] is supplied).
   ///
   /// An optional [onDispose] callback may be supplied to clean up resources when the
   /// [Circuit] is disposed.
-  new(WireFactory<T> create, {WireDisposer<T>? onDispose})
+  new(WireFactory<T> create, {WireToken<T>? token, WireDisposer<T>? onDispose})
     : this._(
-        key: (T, null),
+        key: (T, token),
         dependencies: const [],
         create: (_) => create(),
         onDispose: onDispose,
       );
 
-  /// Creates a tagged synchronous wire of type [T] identified by [tag] with no dependencies.
-  ///
-  /// The [create] closure is evaluated lazily when the singleton is first requested
-  /// via `circuit.getTagged<T, K>(tag)`.
-  ///
-  /// An optional [onDispose] callback may be supplied to clean up resources when the
-  /// [Circuit] is disposed.
-  static Wire<T> tag<T, K extends Enum>(
-    WireFactory<T> create, {
-    required K tag,
-    WireDisposer<T>? onDispose,
-  }) => ._(
-    key: (T, tag),
-    dependencies: const [],
-    create: (_) => create(),
-    onDispose: onDispose,
-  );
-
-  /// Starts building a synchronous wire that depends on an untagged singleton of type [A].
+  /// Starts building a synchronous wire that depends on a singleton of type [A],
+  /// optionally qualified by [token].
   ///
   /// Returns a [WireBuilder] that can either chain additional dependencies or finalize
   /// the wire recipe using [WireBuilder.to].
-  static WireBuilder<A> takes<A>() => ._([(A, null)], (c) => c.get<A>());
-
-  /// Starts building a synchronous wire that depends on a tagged singleton of type [A] with [tag].
-  ///
-  /// Returns a [WireBuilder] that can either chain additional dependencies or finalize
-  /// the wire recipe using [WireBuilder.to].
-  static WireBuilder<A> takesTagged<A, K extends Enum>(K tag) =>
-      ._([(A, tag)], (c) => c.getTagged<A, K>(tag));
+  static WireBuilder<A> takes<A>([WireToken<A>? token]) =>
+      ._([(A, token)], (c) => c.get<A>(token));
 
   @override
   FutureOr<void> disposeInstance(Object? instance) {
@@ -274,51 +261,31 @@ final class AsyncWire<T>._({
   /// Connects this wire recipe to [circuit], resolving all declared dependencies asynchronously and returning the singleton of type [T].
   Future<T> connect(Circuit circuit) => _create(circuit);
 
-  /// Creates an untagged asynchronous wire with no dependencies.
+  /// Creates an asynchronous wire with no dependencies.
   ///
   /// The [create] closure is evaluated asynchronously in parallel topological waves
   /// during `Circuit.build`.
   ///
-  /// An optional [onDispose] callback may be supplied to clean up resources when the
-  /// [Circuit] is disposed.
-  new(AsyncWireFactory<T> create, {WireDisposer<T>? onDispose})
-    : this._(
-        key: (T, null),
-        dependencies: const [],
-        create: (_) => create(),
-        onDispose: onDispose,
-      );
-
-  /// Creates a tagged asynchronous wire of type [T] identified by [tag] with no dependencies.
-  ///
-  /// The [create] closure is evaluated asynchronously in parallel topological waves
-  /// during `Circuit.build`.
-  ///
-  /// An optional [onDispose] callback may be supplied to clean up resources when the
-  /// [Circuit] is disposed.
-  static AsyncWire<T> tag<T, K extends Enum>(
+  /// An optional [token] distinguishes multiple registrations of [T], and an optional
+  /// [onDispose] callback cleans up resources when the [Circuit] is disposed.
+  new(
     AsyncWireFactory<T> create, {
-    required K tag,
+    WireToken<T>? token,
     WireDisposer<T>? onDispose,
-  }) => ._(
-    key: (T, tag),
-    dependencies: const [],
-    create: (_) => create(),
-    onDispose: onDispose,
-  );
+  }) : this._(
+         key: (T, token),
+         dependencies: const [],
+         create: (_) => create(),
+         onDispose: onDispose,
+       );
 
-  /// Starts building an asynchronous wire that depends on an untagged singleton of type [A].
+  /// Starts building an asynchronous wire that depends on a singleton of type [A],
+  /// optionally qualified by [token].
   ///
   /// Returns an [AsyncWireBuilder] that can either chain additional dependencies or finalize
   /// the wire recipe using [AsyncWireBuilder.to].
-  static AsyncWireBuilder<A> takes<A>() => ._([(A, null)], (c) => c.get<A>());
-
-  /// Starts building an asynchronous wire that depends on a tagged singleton of type [A] with [tag].
-  ///
-  /// Returns an [AsyncWireBuilder] that can either chain additional dependencies or finalize
-  /// the wire recipe using [AsyncWireBuilder.to].
-  static AsyncWireBuilder<A> takesTagged<A, K extends Enum>(K tag) =>
-      ._([(A, tag)], (c) => c.getTagged<A, K>(tag));
+  static AsyncWireBuilder<A> takes<A>([WireToken<A>? token]) =>
+      ._([(A, token)], (c) => c.get<A>(token));
 
   @override
   FutureOr<void> disposeInstance(Object? instance) {
@@ -357,32 +324,25 @@ final class WireBuilder<Acc>._(
   final List<WireKey> _dependencies,
   final WireDependencyResolver<Acc> _resolveDeps,
 ) {
-  /// Appends an untagged dependency of type [Next] to the dependency accumulator.
+  /// Appends a dependency of type [Next] (optionally qualified by [token]) to the dependency accumulator.
   ///
   /// Returns a new [WireBuilder] carrying the accumulated tuple `(Acc, Next)`.
-  WireBuilder<(Acc, Next)> takes<Next>() => ._([
+  WireBuilder<(Acc, Next)> takes<Next>([WireToken<Next>? token]) => ._([
     ..._dependencies,
-    (Next, null),
-  ], (c) => (_resolveDeps(c), c.get<Next>()));
-
-  /// Appends a tagged dependency of type [Next] with [tag] to the dependency accumulator.
-  ///
-  /// Returns a new [WireBuilder] carrying the accumulated tuple `(Acc, Next)`.
-  WireBuilder<(Acc, Next)> takesTagged<Next, K extends Enum>(K tag) => ._([
-    ..._dependencies,
-    (Next, tag),
-  ], (c) => (_resolveDeps(c), c.getTagged<Next, K>(tag)));
+    (Next, token),
+  ], (c) => (_resolveDeps(c), c.get<Next>(token)));
 
   /// Completes the builder by defining the synchronous factory [create] receiving [Acc] dependencies.
   ///
-  /// Supply an optional [tag] to register a tagged singleton, and an optional [onDispose]
-  /// callback to handle resource teardown when the [Circuit] is disposed.
-  Wire<T> to<T, K extends Enum>(
+  /// Uses a single type parameter [T] so binding a concrete subtype to an interface
+  /// via `.to<MyInterface>(...)` requires no extra tag generic. Supply an optional
+  /// [token] for qualified registrations and [onDispose] for teardown.
+  Wire<T> to<T>(
     T Function(Acc deps) create, {
-    K? tag,
+    WireToken<T>? token,
     WireDisposer<T>? onDispose,
   }) => ._(
-    key: (T, tag),
+    key: (T, token),
     dependencies: .unmodifiable(_dependencies),
     create: (Circuit c) => create(_resolveDeps(c)),
     onDispose: onDispose,
@@ -418,32 +378,25 @@ final class AsyncWireBuilder<Acc>._(
   final List<WireKey> _dependencies,
   final WireDependencyResolver<Acc> _resolveDeps,
 ) {
-  /// Appends an untagged dependency of type [Next] to the dependency accumulator.
+  /// Appends a dependency of type [Next] (optionally qualified by [token]) to the dependency accumulator.
   ///
   /// Returns a new [AsyncWireBuilder] carrying the accumulated tuple `(Acc, Next)`.
-  AsyncWireBuilder<(Acc, Next)> takes<Next>() => ._([
+  AsyncWireBuilder<(Acc, Next)> takes<Next>([WireToken<Next>? token]) => ._([
     ..._dependencies,
-    (Next, null),
-  ], (c) => (_resolveDeps(c), c.get<Next>()));
-
-  /// Appends a tagged dependency of type [Next] with [tag] to the dependency accumulator.
-  ///
-  /// Returns a new [AsyncWireBuilder] carrying the accumulated tuple `(Acc, Next)`.
-  AsyncWireBuilder<(Acc, Next)> takesTagged<Next, K extends Enum>(K tag) => ._([
-    ..._dependencies,
-    (Next, tag),
-  ], (c) => (_resolveDeps(c), c.getTagged<Next, K>(tag)));
+    (Next, token),
+  ], (c) => (_resolveDeps(c), c.get<Next>(token)));
 
   /// Completes the builder by defining the asynchronous factory [create] receiving [Acc] dependencies.
   ///
-  /// Supply an optional [tag] to register a tagged singleton, and an optional [onDispose]
-  /// callback to handle resource teardown when the [Circuit] is disposed.
-  AsyncWire<T> to<T, K extends Enum>(
+  /// Uses a single type parameter [T] so binding a concrete subtype to an interface
+  /// via `.to<MyInterface>(...)` requires no extra tag generic. Supply an optional
+  /// [token] for qualified registrations and [onDispose] for teardown.
+  AsyncWire<T> to<T>(
     Future<T> Function(Acc deps) create, {
-    K? tag,
+    WireToken<T>? token,
     WireDisposer<T>? onDispose,
   }) => ._(
-    key: (T, tag),
+    key: (T, token),
     dependencies: .unmodifiable(_dependencies),
     create: (Circuit c) => create(_resolveDeps(c)),
     onDispose: onDispose,
@@ -510,51 +463,28 @@ final class TriggerWire<T extends CircuitAction>._({
   /// Connects this trigger wire recipe to [circuit], resolving all declared dependencies synchronously and returning the action singleton of type [T].
   T connect(Circuit circuit) => _create(circuit);
 
-  /// Creates an untagged trigger wire with no dependencies.
+  /// Creates a trigger wire with no dependencies.
   ///
   /// The [create] closure is evaluated lazily when the action is first requested
-  /// via `circuit.get<T>()`.
+  /// via `circuit.get<T>()` (or `circuit.get(token)` when [token] is supplied).
   ///
   /// An optional [onDispose] callback may be supplied to clean up resources when the
   /// [Circuit] is disposed.
-  new(WireFactory<T> create, {WireDisposer<T>? onDispose})
+  new(WireFactory<T> create, {WireToken<T>? token, WireDisposer<T>? onDispose})
     : this._(
-        key: (T, null),
+        key: (T, token),
         dependencies: const [],
         create: (_) => create(),
         onDispose: onDispose,
       );
 
-  /// Creates a tagged trigger wire of type [T] identified by [tag] with no dependencies.
-  ///
-  /// The [create] closure is evaluated lazily when the action is first requested
-  /// via `circuit.getTagged<T, K>(tag)`.
-  ///
-  /// An optional [onDispose] callback may be supplied to clean up resources when the
-  /// [Circuit] is disposed.
-  static TriggerWire<T> tag<T extends CircuitAction, K extends Enum>(
-    WireFactory<T> create, {
-    required K tag,
-    WireDisposer<T>? onDispose,
-  }) => ._(
-    key: (T, tag),
-    dependencies: const [],
-    create: (_) => create(),
-    onDispose: onDispose,
-  );
-
-  /// Starts building a trigger wire that depends on an untagged dependency of type [A].
+  /// Starts building a trigger wire that depends on a dependency of type [A],
+  /// optionally qualified by [token].
   ///
   /// Returns a [TriggerWireBuilder] that can either chain additional dependencies or finalize
   /// the trigger wire recipe using [TriggerWireBuilder.to].
-  static TriggerWireBuilder<A> takes<A>() => ._([(A, null)], (c) => c.get<A>());
-
-  /// Starts building a trigger wire that depends on a tagged dependency of type [A] with [tag].
-  ///
-  /// Returns a [TriggerWireBuilder] that can either chain additional dependencies or finalize
-  /// the trigger wire recipe using [TriggerWireBuilder.to].
-  static TriggerWireBuilder<A> takesTagged<A, K extends Enum>(K tag) =>
-      ._([(A, tag)], (c) => c.getTagged<A, K>(tag));
+  static TriggerWireBuilder<A> takes<A>([WireToken<A>? token]) =>
+      ._([(A, token)], (c) => c.get<A>(token));
 
   @override
   FutureOr<void> disposeInstance(Object? instance) {
@@ -573,30 +503,22 @@ final class TriggerWireBuilder<Acc>._(
   final List<WireKey> _dependencies,
   final WireDependencyResolver<Acc> _resolveDeps,
 ) {
-  /// Appends an untagged dependency of type [Next] to the dependency accumulator.
-  TriggerWireBuilder<(Acc, Next)> takes<Next>() => ._([
+  /// Appends a dependency of type [Next] (optionally qualified by [token]) to the dependency accumulator.
+  TriggerWireBuilder<(Acc, Next)> takes<Next>([WireToken<Next>? token]) => ._([
     ..._dependencies,
-    (Next, null),
-  ], (c) => (_resolveDeps(c), c.get<Next>()));
-
-  /// Appends a tagged dependency of type [Next] with [tag] to the dependency accumulator.
-  TriggerWireBuilder<(Acc, Next)> takesTagged<Next, K extends Enum>(K tag) =>
-      ._([
-        ..._dependencies,
-        (Next, tag),
-      ], (c) => (_resolveDeps(c), c.getTagged<Next, K>(tag)));
+    (Next, token),
+  ], (c) => (_resolveDeps(c), c.get<Next>(token)));
 
   /// Completes the builder by defining the synchronous factory [create] receiving [Acc] dependencies.
   ///
   /// Enforces at compile time that [T] must implement [CircuitAction].
-  /// Supply an optional [tag] to register a tagged action, and an optional [onDispose]
-  /// callback to handle resource teardown when the [Circuit] is disposed.
-  TriggerWire<T> to<T extends CircuitAction, K extends Enum>(
+  /// Uses a single type parameter [T] with an optional [token] and [onDispose].
+  TriggerWire<T> to<T extends CircuitAction>(
     T Function(Acc deps) create, {
-    K? tag,
+    WireToken<T>? token,
     WireDisposer<T>? onDispose,
   }) => ._(
-    key: (T, tag),
+    key: (T, token),
     dependencies: .unmodifiable(_dependencies),
     create: (Circuit c) => create(_resolveDeps(c)),
     onDispose: onDispose,

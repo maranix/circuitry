@@ -1,9 +1,13 @@
 import 'package:circuitry/circuitry.dart';
 import 'package:test/test.dart';
 
-enum Environment { dev, staging, prod }
-
-enum Role { user, admin }
+const devDbToken = WireToken<DatabaseService>('dev');
+const stagingDbToken = WireToken<DatabaseService>('staging');
+const prodDbToken = WireToken<DatabaseService>('prod');
+const adminUserToken = WireToken<UserService>('admin');
+const persistentCacheToken = WireToken<CacheService>('persistent');
+const prodLogToken = WireToken<LogAction>('prod');
+const stagingEmailToken = WireToken<SendEmailAction>('staging');
 
 enum CacheKind { fast, persistent }
 
@@ -59,12 +63,9 @@ void main() {
       expect(wire, isA<Wire<DatabaseService>>());
     });
 
-    test('tagged sync Wire has (T, tag) key and is a Wire', () {
-      final wire = Wire.tag(
-        () => DatabaseService('prod.db'),
-        tag: Environment.prod,
-      );
-      expect(wire.key, equals((DatabaseService, Environment.prod)));
+    test('tokenized sync Wire has (T, token) key and is a Wire', () {
+      final wire = Wire(() => DatabaseService('prod.db'), token: prodDbToken);
+      expect(wire.key, equals((DatabaseService, prodDbToken)));
       expect(wire.dependencies, isEmpty);
       expect(wire, isA<Wire<DatabaseService>>());
     });
@@ -76,12 +77,12 @@ void main() {
       expect(wire, isA<AsyncWire<DatabaseService>>());
     });
 
-    test('tagged AsyncWire has (T, tag) key and is an AsyncWire', () {
-      final wire = AsyncWire.tag(
+    test('tokenized AsyncWire has (T, token) key and is an AsyncWire', () {
+      final wire = AsyncWire(
         () async => DatabaseService('staging.db'),
-        tag: Environment.staging,
+        token: stagingDbToken,
       );
-      expect(wire.key, equals((DatabaseService, Environment.staging)));
+      expect(wire.key, equals((DatabaseService, stagingDbToken)));
       expect(wire.dependencies, isEmpty);
       expect(wire, isA<AsyncWire<DatabaseService>>());
     });
@@ -97,14 +98,15 @@ void main() {
       expect(wire, isA<Wire<UserService>>());
     });
 
-    test('1-dep Wire.takesTagged<A, K>(tag) produces builder with tagged dependency', () {
-      final wire = Wire.takesTagged<DatabaseService, Environment>(
-        Environment.prod,
-      ).to(UserService.new);
+    test(
+      '1-dep Wire.takes(token) produces builder with tokenized dependency',
+      () {
+        final wire = Wire.takes(prodDbToken).to(UserService.new);
 
-      expect(wire.key, equals((UserService, null)));
-      expect(wire.dependencies, equals([(DatabaseService, Environment.prod)]));
-    });
+        expect(wire.key, equals((UserService, null)));
+        expect(wire.dependencies, equals([(DatabaseService, prodDbToken)]));
+      },
+    );
 
     test('2-deps WireBuilder chains into (Acc, Next) accumulator', () {
       final wire = Wire.takes<DatabaseService>().takes<CacheService>().to(
@@ -138,25 +140,25 @@ void main() {
       );
     });
 
-    test('WireBuilder supports mixed untagged and tagged dependencies', () {
+    test('WireBuilder supports mixed untagged and tokenized dependencies', () {
       final wire = Wire.takes<DatabaseService>()
-          .takesTagged<CacheService, CacheKind>(CacheKind.persistent)
+          .takes(persistentCacheToken)
           .to((deps) => OrderService(deps.$1, deps.$2));
 
       expect(wire.key, equals((OrderService, null)));
       expect(
         wire.dependencies,
-        equals([(DatabaseService, null), (CacheService, CacheKind.persistent)]),
+        equals([(DatabaseService, null), (CacheService, persistentCacheToken)]),
       );
     });
 
-    test('WireBuilder.to supports tagged output wire', () {
+    test('WireBuilder.to supports tokenized output wire', () {
       final wire = Wire.takes<DatabaseService>().to(
         UserService.new,
-        tag: Role.admin,
+        token: adminUserToken,
       );
 
-      expect(wire.key, equals((UserService, Role.admin)));
+      expect(wire.key, equals((UserService, adminUserToken)));
       expect(wire.dependencies, equals([(DatabaseService, null)]));
     });
   });
@@ -172,16 +174,12 @@ void main() {
       expect(wire, isA<AsyncWire<UserService>>());
     });
 
-    test('1-dep AsyncWire.takesTagged<A, K>() produces tagged dependency', () {
-      final wire = AsyncWire.takesTagged<DatabaseService, Environment>(
-        Environment.staging,
-      ).to((db) async => UserService(db));
+    test('1-dep AsyncWire.takes(token) produces tokenized dependency', () {
+      final wire = AsyncWire.takes(stagingDbToken)
+          .to((db) async => UserService(db));
 
       expect(wire.key, equals((UserService, null)));
-      expect(
-        wire.dependencies,
-        equals([(DatabaseService, Environment.staging)]),
-      );
+      expect(wire.dependencies, equals([(DatabaseService, stagingDbToken)]));
       expect(wire, isA<AsyncWire<UserService>>());
     });
 
@@ -198,13 +196,13 @@ void main() {
       expect(wire, isA<AsyncWire<OrderService>>());
     });
 
-    test('AsyncWireBuilder.to supports tagged output wire', () {
+    test('AsyncWireBuilder.to supports tokenized output wire', () {
       final wire = AsyncWire.takes<DatabaseService>().to(
         (db) async => UserService(db),
-        tag: Role.admin,
+        token: adminUserToken,
       );
 
-      expect(wire.key, equals((UserService, Role.admin)));
+      expect(wire.key, equals((UserService, adminUserToken)));
       expect(wire.dependencies, equals([(DatabaseService, null)]));
       expect(wire, isA<AsyncWire<UserService>>());
     });
@@ -329,12 +327,12 @@ void main() {
       expect(wire, isA<TriggerWire<GenerateIdAction>>());
     });
 
-    test('tagged TriggerWire has (T, tag) key and is a TriggerWire', () {
-      final wire = TriggerWire.tag(
+    test('tokenized TriggerWire has (T, token) key and is a TriggerWire', () {
+      final wire = TriggerWire(
         () => const LogAction(verbose: true),
-        tag: Environment.prod,
+        token: prodLogToken,
       );
-      expect(wire.key, equals((LogAction, Environment.prod)));
+      expect(wire.key, equals((LogAction, prodLogToken)));
       expect(wire.dependencies, isEmpty);
       expect(wire, isA<TriggerWire<LogAction>>());
     });
@@ -347,16 +345,13 @@ void main() {
       expect(wire.dependencies, equals([(DatabaseService, null)]));
     });
 
-    test('TriggerWire.takesTagged defines tagged dependency', () {
-      final wire =
-          TriggerWire.takesTagged<DatabaseService, Environment>(
-            Environment.prod,
-          ).to(
-            (db) => SendEmailAction(db, AuthService()),
-            tag: Environment.staging,
-          );
-      expect(wire.key, equals((SendEmailAction, Environment.staging)));
-      expect(wire.dependencies, equals([(DatabaseService, Environment.prod)]));
+    test('TriggerWire.takes(token) defines tokenized dependency', () {
+      final wire = TriggerWire.takes(prodDbToken).to(
+        (db) => SendEmailAction(db, AuthService()),
+        token: stagingEmailToken,
+      );
+      expect(wire.key, equals((SendEmailAction, stagingEmailToken)));
+      expect(wire.dependencies, equals([(DatabaseService, prodDbToken)]));
     });
 
     test('TriggerWire multi-dependency accumulator chaining', () {
@@ -402,9 +397,18 @@ void main() {
       expect(key.format(), equals('DatabaseService'));
     });
 
-    test('formats tagged key as Type#tag', () {
-      const WireKey key = (DatabaseService, Environment.prod);
-      expect(key.format(), equals('DatabaseService#Environment.prod'));
+    test('formats tokenized key as Type#name', () {
+      const WireKey key = (DatabaseService, prodDbToken);
+      expect(key.format(), equals('DatabaseService#prod'));
+    });
+
+    test('WireToken equality depends on both type and name', () {
+      const stringToken = WireToken<String>('url');
+      const intToken = WireToken<int>('url');
+      const sameStringToken = WireToken<String>('url');
+
+      expect(stringToken, equals(sameStringToken));
+      expect(stringToken, isNot(equals(intToken)));
     });
   });
 }

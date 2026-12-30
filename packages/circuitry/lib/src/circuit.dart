@@ -36,12 +36,8 @@ final class Circuit._(final CircuitGraph _graph, [final Circuit? _parent]) {
       (_instances.containsKey(key) ||
           (_parent?.isKeyInitialized(key) ?? false));
 
-  /// Whether the untagged wire of type [T] has been instantiated.
-  bool isInitialized<T>() => isKeyInitialized((T, null));
-
-  /// Whether the tagged wire of type [T] with [tag] has been instantiated.
-  bool isInitializedTagged<T, K extends Enum>(K tag) =>
-      isKeyInitialized((T, tag));
+  /// Whether the wire of type [T] (optionally qualified by [token]) has been instantiated.
+  bool isInitialized<T>([WireToken<T>? token]) => isKeyInitialized((T, token));
 
   /// Builds a [Circuit] from the provided [wires].
   ///
@@ -136,23 +132,19 @@ final class Circuit._(final CircuitGraph _graph, [final Circuit? _parent]) {
     }
   }
 
-  /// Synchronously retrieves the untagged dependency instance of type [T].
+  /// Synchronously retrieves the dependency instance of type [T], optionally
+  /// qualified by [token].
   ///
   /// Throws [DisposedCircuitException] if this circuit has been disposed.
-  /// Throws [WireNotFoundException] if no wire is registered for [T].
-  T get<T>() {
+  /// Throws [WireNotFoundException] if no wire is registered for the requested key.
+  T get<T>([WireToken<T>? token]) {
     _checkNotDisposed();
+    if (token != null) return _getByKey((T, token)) as T;
     final cached = _untaggedInstances[T];
     if (cached != null) return cached as T;
     if (_untaggedInstances.containsKey(T)) return cached as T;
     return _getByKey((T, null)) as T;
   }
-
-  /// Synchronously retrieves the tagged dependency instance of type [T] with [tag].
-  ///
-  /// Throws [DisposedCircuitException] if this circuit has been disposed.
-  /// Throws [WireNotFoundException] if no wire is registered for [T] with [tag].
-  T getTagged<T, K extends Enum>(K tag) => _getByKey((T, tag)) as T;
 
   /// Synchronously resolves and returns the dependency instance registered for [key].
   ///

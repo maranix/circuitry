@@ -29,7 +29,8 @@ class NotificationService {
   NotificationService(this.orders);
 }
 
-enum AppScope { global, feature }
+const globalTaggedToken = WireToken<TaggedService>('global');
+const featureTaggedToken = WireToken<TaggedService>('feature');
 
 class TaggedService {
   final String label;
@@ -58,8 +59,8 @@ void main() async {
       (deps) => OrderService(deps.$1, deps.$2),
     ),
     Wire.takes<OrderService>().to(NotificationService.new),
-    Wire.tag(() => TaggedService('global-auth'), tag: AppScope.global),
-    Wire.tag(() => TaggedService('feature-cart'), tag: AppScope.feature),
+    Wire(() => TaggedService('global-auth'), token: globalTaggedToken),
+    Wire(() => TaggedService('feature-cart'), token: featureTaggedToken),
     TriggerWire.takes<ConfigService>().to(CalculateTotalAction.new),
   ]);
 
@@ -69,8 +70,8 @@ void main() async {
   circuit.get<UserService>();
   circuit.get<OrderService>();
   circuit.get<NotificationService>();
-  circuit.getTagged<TaggedService, AppScope>(AppScope.global);
-  circuit.getTagged<TaggedService, AppScope>(AppScope.feature);
+  circuit.get(globalTaggedToken);
+  circuit.get(featureTaggedToken);
   circuit.get<CalculateTotalAction>();
 
   print('================================================================');
@@ -156,17 +157,17 @@ void main() async {
     loopOverheadMicros: loopOverheadMicros,
   );
 
-  // Benchmark 4: Tagged Singleton Retrieval (TaggedService with AppScope.global)
+  // Benchmark 4: Tokenized Singleton Retrieval
   _benchmark(
-    name: 'Tagged: circuit.getTagged<TaggedService, AppScope>(.global)',
+    name: 'Tokenized: circuit.get(globalTaggedToken)',
     warmup: () {
       for (var i = 0; i < warmupIterations; i++) {
-        blackhole = circuit.getTagged<TaggedService, AppScope>(AppScope.global);
+        blackhole = circuit.get(globalTaggedToken);
       }
     },
     run: () {
       for (var i = 0; i < benchmarkIterations; i++) {
-        blackhole = circuit.getTagged<TaggedService, AppScope>(AppScope.global);
+        blackhole = circuit.get(globalTaggedToken);
       }
     },
     iterations: benchmarkIterations,

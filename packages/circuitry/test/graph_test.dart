@@ -141,26 +141,29 @@ void main() {
     });
 
     test('compile buckets a deep chain into one wire per wave', () {
-      final wires = <CircuitWire>[Wire.tag(() => 0, tag: _ChainTag.n0)];
-      for (var i = 1; i < _ChainTag.values.length; i++) {
+      final tokens = [
+        for (var i = 0; i < _ChainTag.values.length; i++)
+          WireToken<int>(_ChainTag.values[i].name),
+      ];
+      final wires = <CircuitWire>[Wire(() => 0, token: tokens[0])];
+      for (var i = 1; i < tokens.length; i++) {
         wires.add(
-          Wire.takesTagged<int, _ChainTag>(_ChainTag.values[i - 1])
-              .to((dep) => dep + 1, tag: _ChainTag.values[i]),
+          Wire.takes(tokens[i - 1]).to((dep) => dep + 1, token: tokens[i]),
         );
       }
 
       final graph = CircuitGraph(wires).compile();
 
-      expect(graph.maxLevel, equals(_ChainTag.values.length - 1));
+      expect(graph.maxLevel, equals(tokens.length - 1));
       for (var level = 0; level <= graph.maxLevel; level++) {
         final levelWires = graph.wiresAtLevel(level);
         expect(levelWires, hasLength(1));
-        expect(levelWires.single.key, equals((int, _ChainTag.values[level])));
+        expect(levelWires.single.key, equals((int, tokens[level])));
         expect(graph.asyncWiresAtLevel(level), isEmpty);
       }
       expect(
         graph.topologicalOrder,
-        equals([for (final tag in _ChainTag.values) (int, tag)]),
+        equals([for (final token in tokens) (int, token)]),
       );
     });
 
