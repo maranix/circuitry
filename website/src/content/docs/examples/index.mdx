@@ -1,0 +1,45 @@
+---
+title: Examples Overview
+description: Eight runnable Dart and Flutter apps in the workspace showing real Circuitry wiring, testing, and teardown patterns.
+---
+
+import ExampleGallery from '../../../components/ExampleGallery.astro';
+
+Every example in `examples/` belongs to the root Dart pub workspace, follows the [DOs & Don'ts](/guides/dos-and-donts/), inherits the strict root `analysis_options.yaml`, and ships with tests.
+
+<ExampleGallery />
+
+## Run all example tests
+
+From the repository root:
+
+```bash
+flutter pub get
+dart format --output=none --set-exit-if-changed .
+flutter analyze --fatal-infos --fatal-warnings
+
+# Pure Dart examples
+(cd examples/dart_cli_notes && dart test) && \
+(cd examples/dart_http_api && dart test) && \
+(cd examples/dart_worker_pipeline && dart test) && \
+(cd examples/dart_plugin_testing && dart test)
+
+# Flutter examples
+(cd examples/flutter_session_app && flutter test) && \
+(cd examples/flutter_ecommerce_checkout && flutter test) && \
+(cd examples/flutter_offline_sync && flutter test) && \
+(cd examples/flutter_analytics_dashboard && flutter test)
+```
+
+## Quick comparison
+
+| Example | Runtime | Main thing to look at |
+| --- | --- | --- |
+| [`dart_cli_notes`](/examples/dart/cli-notes/) | Pure Dart | Tagged config, async JSON store, `TriggerWire`, Mermaid `--graph`, in-memory swap |
+| [`dart_http_api`](/examples/dart/http-api/) | Pure Dart | Parallel Wave 1 startup, `StoreRole` tags, `/graph` JSON, reverse-wave shutdown |
+| [`dart_worker_pipeline`](/examples/dart/worker-pipeline/) | Pure Dart | Collect-all `AsyncInitializationException`, `rollbackErrors`, `DisposalException` |
+| [`dart_plugin_testing`](/examples/dart/plugin-testing/) | Pure Dart | Tagged payment gateways, builder overrides for tests, validation errors |
+| [`flutter_session_app`](/examples/flutter/session-app/) | Flutter | Global + session scopes, borrowed parent service, `CircuitProvider.value` tests |
+| [`flutter_ecommerce_checkout`](/examples/flutter/ecommerce-checkout/) | Flutter | Fast root catalog + deferred multi-wave checkout, cross-scope `CircuitBuilder` |
+| [`flutter_offline_sync`](/examples/flutter/offline-sync/) | Flutter | `Stream`/`ValueNotifier` UI bindings, four-wave DAG, subscription cleanup |
+| [`flutter_analytics_dashboard`](/examples/flutter/analytics-dashboard/) | Flutter | Same-tag `DashboardScope.tenant` shadowing, `InheritedModel`, live Mermaid |

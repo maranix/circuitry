@@ -4,6 +4,8 @@
 
 ## Done this release
 
+- Migrate `website/` from VitePress to Astro Starlight + Vite+ (`vite-plus`) with a calm monochrome light/dark design system (inspired by Kinde docs, using `Inter Variable` + `JetBrains Mono Variable`, flat soft cards, and filterable runtime tabs), an interactive zero-framework DAG wave simulator, Expressive Code, Pagefind search, `starlight-links-validator`, a full human-voice copywriting pass across all pages and components, expanded guides, and walkthrough pages for all 8 workspace examples (previous site backed up to `website_vitepress_backup/`). Sync `docs/architecture.md`, `docs/decisions.md`, `README.md`, `packages/circuitry/README.md`, `examples/README.md`, and `.gitignore`.
+
 - Add and modernize 8 real-world runnable, tested workspace examples under [`examples/`](../examples/README.md) (`dart_cli_notes`, `dart_http_api`, `dart_worker_pipeline`, `dart_plugin_testing`, `flutter_session_app`, `flutter_ecommerce_checkout`, `flutter_offline_sync`, `flutter_analytics_dashboard`) following all DOs & DON'Ts (`website/dos-and-donts.md`), Dart 3.14+ idioms, and current `0.5.2` APIs.
 
 - Complete `packages/circuitry_analyzer_plugin` audit fixes and dependency alignment (`analysis_server_plugin ^0.3.27`, `analyzer ^14.8.0`, `analyzer_testing ^0.4.6`, `test_reflective_loader ^0.6.0`): package-origin URI verification, prefixed imports, `IfElement`/`ForElement`/`NullAwareElement`/opaque skips, `async*`/`FutureOr`/`InvalidType` fixes, canonical `WireTag` and `typeArgumentTypes`, `MultiAnalysisRule` for `circuitry_prefer_trigger_wire`, internalized `wire_analysis_utils.dart`, synced test stubs, and 61 tests.

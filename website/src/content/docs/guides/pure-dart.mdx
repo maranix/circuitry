@@ -1,0 +1,114 @@
+---
+title: Pure Dart Guide
+description: Use circuitry in CLIs, dart:io HTTP servers, background workers, and shared Dart libraries.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`packages/circuitry` only imports `dart:core` and `dart:async` (~28 KB). You can use it in CLIs, servers (`dart:io`, Shelf, Dart Frog), background workers, and web apps.
+
+## Complete server sketch
+
+```dart title="server.dart"
+import 'package:circuitry/circuitry.dart';
+
+enum StoreRole { primary, readReplica }
+
+final class const ApiConfig(final String host, final int port);
+
+final class UserStore(final ApiConfig config, final String role) {
+  static Future<UserStore> open(ApiConfig config, String role) async =>
+      UserStore(config, role);
+
+  Future<void> close() async {}
+}
+
+final class OrderRepository(final UserStore primary, final UserStore replica) {
+  Future<void> close() async {}
+}
+
+final class CreateOrderAction(final OrderRepository orders)
+    implements CircuitAction {
+  Future<String> call(String userId) async => 'order_123';
+}
+
+Future<void> main() async {
+  // Enable DevTools VM Service extensions in debug mode only.
+  assert(() {
+    CircuitRegistry.instance.registerVmServiceExtensions();
+    return true;
+  }());
+
+  final circuit = await Circuit.build(
+    [
+      Wire(() => const ApiConfig('127.0.0.1', 8080)),
+      AsyncWire.takes<ApiConfig>().to(
+        (cfg) => UserStore.open(cfg, 'primary'),
+        tag: StoreRole.primary,
+        onDispose: (s) => s.close(),
+      ),
+      AsyncWire.takes<ApiConfig>().to(
+        (cfg) => UserStore.open(cfg, 'readReplica'),
+        tag: StoreRole.readReplica,
+        onDispose: (s) => s.close(),
+      ),
+      Wire.takesTagged<UserStore, StoreRole>(StoreRole.primary)
+          .takesTagged<UserStore, StoreRole>(StoreRole.readReplica)
+          .to(
+            (deps) => OrderRepository(deps.$1, deps.$2),
+            onDispose: (repo) => repo.close(),
+          ),
+      TriggerWire.takes<OrderRepository>().to(CreateOrderAction.new),
+    ],
+    debugTag: 'http_api',
+  );
+
+  try {
+    final createOrder = circuit.get<CreateOrderAction>();
+    final orderId = await createOrder('user_42');
+    print('Created $orderId');
+  } finally {
+    // Closes OrderRepository before both UserStores, and both before ApiConfig.
+    await circuit.dispose();
+  }
+}
+```
+
+## Reading instances and checking status
+
+| Method | Purpose | Throws |
+| --- | --- | --- |
+| `circuit.get<T>()` | Fetch an untagged `Wire<T>`, `AsyncWire<T>`, or `TriggerWire<T>` | `WireNotFoundException`, `DisposedCircuitException`, `CircularDependencyException` |
+| `circuit.getTagged<T, K>(tag)` | Fetch an enum-tagged wire `(T, tag)` | Same as `get<T>()` |
+| `circuit.isInitialized<T>()` | Check whether an untagged wire is instantiated (`false` once `dispose()` begins) | None |
+| `circuit.isInitializedTagged<T, K>(tag)` | Check whether a tagged wire is instantiated | None |
+| `circuit.isKeyInitialized(key)` | Check by raw `WireKey` record `(Type, Enum?)` | None |
+
+## Empty graphs and `Circuit.graph`
+
+`circuit.graph` returns a read-only `CircuitGraphView`. The mutable `CircuitGraph` class and `compile()` stay private to the package.
+
+- `await Circuit.build([])` succeeds and reports `circuit.graph.maxLevel == -1`.
+- Passing an out-of-range level to `wiresAtLevel(level)` or `asyncWiresAtLevel(level)` (including `0` on an empty graph) throws `RangeError`.
+- `reverseDependencies` computes lazily on first read, so production apps that skip introspection pay nothing at compile time.
+
+## Closing resources cleanly
+
+Pair files, sockets, `HttpServer`, `StreamController`, and `StreamSubscription` values with `onDispose`. Calling `circuit.dispose()` runs hooks in reverse topological order (`leaves -> roots`), concurrently inside each wave. Concurrent calls await the same `_disposeFuture`, and any exceptions are collected into a single `DisposalException` with `entries: List<WireDisposalError>`.
+
+<Aside type="tip">
+  Wrap CLI work in `try { ... } finally { await circuit.dispose(); }`, and hook `ProcessSignal.sigint` in HTTP servers. See [`dart_http_api`](/examples/dart/http-api/) and [`dart_cli_notes`](/examples/dart/cli-notes/).
+</Aside>
+
+## Turning on `CircuitRegistry` in debug builds
+
+Keep VM Service registration inside `assert(...)` in pure Dart entry points so AOT and release builds tree-shake all telemetry:
+
+```dart
+assert(() {
+  CircuitRegistry.instance.registerVmServiceExtensions();
+  return true;
+}());
+```
+
+Read `CircuitRegistry.instance.isEnabled` to check whether endpoints and event streams are active (`areExtensionsRegistered` is deprecated).

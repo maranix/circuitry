@@ -1,0 +1,50 @@
+---
+title: Benchmarks
+description: AOT micro-benchmark numbers for Circuitry dependency lookup and DAG compilation, plus how to reproduce them.
+---
+
+The benchmark suite lives in `packages/circuitry/benchmark/` and subtracts a calibrated empty-loop baseline from retrieval timings. Run in **AOT** mode (`dart compile exe`) so numbers reflect release binaries.
+
+## Reproduce locally
+
+```bash
+cd packages/circuitry
+
+# Hot-path retrieval benchmark (AOT)
+dart compile exe benchmark/retrieval_benchmark.dart -o /tmp/retrieval_bench && /tmp/retrieval_bench
+
+# DAG compilation benchmark (AOT)
+dart compile exe benchmark/compilation_benchmark.dart -o /tmp/compilation_bench && /tmp/compilation_bench
+```
+
+JIT works too via `dart run benchmark/retrieval_benchmark.dart` and `dart run benchmark/compilation_benchmark.dart`.
+
+## Measured AOT results
+
+> **Environment:** Dart **AOT** (`dart compile exe`, warmup + trimmed median of 7 rounds; retrieval net latency subtracts a calibrated `2.82 ns/iter` empty-loop baseline).
+> **CPU:** `Intel(R) Core(TM) i5-5350U CPU @ 1.80GHz` (4 logical CPUs, `x86_64`) · **OS:** `Darwin 25.6.0 x86_64` · **Dart SDK:** `3.14.4 (stable)`.
+
+### Lookup latency
+
+| Operation | Throughput | Net latency | Gross latency |
+| --- | --- | --- | --- |
+| `circuit.get<T>()` (untagged root) | **52,537,564 ops/sec** | **19.03 ns/op** | 21.85 ns/op |
+| `circuit.get<T>()` (untagged leaf) | **57,100,440 ops/sec** | **17.51 ns/op** | 20.33 ns/op |
+| Polymorphic interleaved reads (5 types) | **52,737,053 ops/sec** | **18.96 ns/op** | 21.78 ns/op |
+| `circuit.getTagged<T, K>(tag)` | **15,124,932 ops/sec** | **66.12 ns/op** | 68.94 ns/op |
+| `circuit.get<Action>()` | **61,931,009 ops/sec** | **16.15 ns/op** | 18.97 ns/op |
+| Action direct invocation | *Timer floor* | **< 1.00 ns/op** | 1.23 ns/op |
+| `circuit.get<Action>()(...)` | **46,844,990 ops/sec** | **21.35 ns/op** | 24.17 ns/op |
+
+### Compilation latency
+
+| Graph size | Compilations/sec | Latency | What runs |
+| --- | --- | --- | --- |
+| 10 nodes | **55,639 comp/sec** | **17.97 µs/comp** | Cycle check, missing check, wave grouping |
+| 35 nodes | **14,970 comp/sec** | **66.80 µs/comp** | Multi-wave compilation |
+| 100 nodes | **6,506 comp/sec** | **153.70 µs/comp** | Validation and topological ordering |
+| 1,000-node chain | **597 comp/sec** | **1,674.26 µs/comp** | O(V + E) single-pass wave grouping |
+
+## Where the speedup comes from
+
+Untagged singletons sit in `Map<Type, Object?> _untaggedInstances` with a private `_nullSentinel` for single-hash cache checks, avoiding record tuple allocation on every `circuit.get<T>()` read. Tagged singletons use `Map<WireKey, Object?> _instances` keyed by `(Type, Enum?)`, which is why tagged reads take ~66 ns while untagged reads take ~16–19 ns. On compilation, grouping levels in a single pass keeps runtime O(V + E), cutting a 1,000-node chain to ~1.67 ms (~28x faster than naive per-level filtering).

@@ -1,6 +1,6 @@
 # Circuitry Examples
 
-Eight standalone, runnable, tested workspace examples (four pure Dart, four Flutter) demonstrating real-world Circuitry patterns and the [DOs & Don'ts](../website/dos-and-donts.md).
+Eight standalone, runnable, tested workspace examples (four pure Dart, four Flutter) demonstrating real-world Circuitry patterns and the [DOs & Don'ts](../website/src/content/docs/guides/dos-and-donts.mdx).
 
 ## Examples
 

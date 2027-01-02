@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="60 90 340 330" width="512" height="512">
+  <defs>
+    <linearGradient id="traceOuterC" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="32%" stop-color="#38bdf8" />
+      <stop offset="70%" stop-color="#818cf8" />
+      <stop offset="100%" stop-color="#c084fc" />
+    </linearGradient>
+
+    <linearGradient id="traceInnerC" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="42%" stop-color="#2dd4bf" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+
+    <linearGradient id="triggerPulseC" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c084fc" />
+      <stop offset="100%" stop-color="#818cf8" />
+    </linearGradient>
+  </defs>
+
+  <path
+    d="M 345 140 L 225 140 C 165 140 120 185 120 245 L 120 267 C 120 327 165 372 225 372 L 345 372"
+    fill="none"
+    stroke="url(#traceOuterC)"
+    stroke-width="26"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M 315 204 L 235 204 C 195 204 175 224 175 256 C 175 288 195 308 235 308 L 315 308"
+    fill="none"
+    stroke="url(#traceInnerC)"
+    stroke-width="16"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M 120 256 L 175 256"
+    fill="none"
+    stroke="url(#triggerPulseC)"
+    stroke-width="10"
+    stroke-linecap="round"
+  />
+
+  <circle cx="345" cy="140" r="19" fill="#020617" stroke="#c084fc" stroke-width="6" />
+  <circle cx="345" cy="140" r="7" fill="#ffffff" />
+
+  <circle cx="345" cy="372" r="19" fill="#020617" stroke="#0284c7" stroke-width="6" />
+  <circle cx="345" cy="372" r="7" fill="#ffffff" />
+
+  <circle cx="315" cy="204" r="13" fill="#020617" stroke="#38bdf8" stroke-width="4.5" />
+  <circle cx="315" cy="204" r="4.5" fill="#ffffff" />
+
+  <circle cx="315" cy="308" r="13" fill="#020617" stroke="#10b981" stroke-width="4.5" />
+  <circle cx="315" cy="308" r="4.5" fill="#ffffff" />
+
+  <circle cx="120" cy="256" r="14" fill="#020617" stroke="#818cf8" stroke-width="4.5" />
+  <circle cx="120" cy="256" r="5" fill="#38bdf8" />
+
+  <circle cx="175" cy="256" r="12" fill="#020617" stroke="#2dd4bf" stroke-width="4" />
+  <circle cx="175" cy="256" r="4" fill="#ffffff" />
+</svg>

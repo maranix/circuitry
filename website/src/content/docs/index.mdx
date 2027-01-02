@@ -1,0 +1,197 @@
+---
+title: Circuitry | DAG Dependency Injection for Dart & Flutter
+description: Wire Dart 3.14+ and Flutter dependencies as a validated DAG. Async services start in parallel waves, reads stay O(1), and teardown runs in reverse order.
+template: splash
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import HeroSection from '../../components/HeroSection.astro';
+import DagPlayground from '../../components/DagPlayground.astro';
+import BenchmarkStrip from '../../components/BenchmarkStrip.astro';
+import PackageBento from '../../components/PackageBento.astro';
+import ExampleGallery from '../../components/ExampleGallery.astro';
+
+<div class="circuitry-landing">
+
+<HeroSection />
+
+<DagPlayground title="Interactive DAG simulator" />
+
+<div class="circuitry-section-head not-content">
+  <div>
+    <h2 class="circuitry-section-title">Packages</h2>
+    <p class="circuitry-section-sub">
+      The pure Dart engine is ~28 KB. DevTools assets stay in an opt-in <code>dev_dependency</code>,
+      and static lint checks run inside the Dart Analysis Server.
+    </p>
+  </div>
+</div>
+
+<PackageBento />
+
+<div class="circuitry-section-head not-content">
+  <div>
+    <h2 class="circuitry-section-title">Examples</h2>
+    <p class="circuitry-section-sub">
+      Four pure Dart apps and four Flutter apps built only on <code>widgets.dart</code>. Every
+      example passes strict analysis and ships with tests.
+    </p>
+  </div>
+  <a href="/examples/" class="circuitry-section-link">See all examples</a>
+</div>
+
+<ExampleGallery filterable />
+
+<div class="circuitry-section-head not-content">
+  <div>
+    <h2 class="circuitry-section-title">How wiring looks</h2>
+  </div>
+</div>
+
+<Tabs>
+  <TabItem label="Pure Dart">
+```dart title="main.dart"
+import 'package:circuitry/circuitry.dart';
+
+enum Environment { dev, prod }
+
+final class const DatabaseConfig(final String path);
+
+final class DatabaseService(final DatabaseConfig config) {
+  static Future<DatabaseService> open(DatabaseConfig config) async =>
+      DatabaseService(config);
+
+  Future<void> close() async {}
+}
+
+final class UserService(final DatabaseService db) {
+  String get currentUser => 'Alice';
+}
+
+final class SendEmailAction(final UserService user) implements CircuitAction {
+  Future<bool> call(String recipient, {String? subject}) async => true;
+}
+
+void main() async {
+  final circuit = await Circuit.build(
+    [
+      Wire.tag<DatabaseConfig, Environment>(
+        () => const DatabaseConfig('app.db'),
+        tag: .prod,
+      ),
+      AsyncWire.takesTagged<DatabaseConfig, Environment>(.prod).to(
+        DatabaseService.open,
+        onDispose: (db) => db.close(),
+      ),
+      Wire.takes<DatabaseService>().to(UserService.new),
+      TriggerWire.takes<UserService>().to(SendEmailAction.new),
+    ],
+    debugTag: 'main_circuit',
+  );
+
+  final userService = circuit.get<UserService>();
+  final sendEmail = circuit.get<SendEmailAction>();
+  await sendEmail(
+    'alice@example.com',
+    subject: 'Welcome, ${userService.currentUser}',
+  );
+
+  // Reverse topological wave order: SendEmailAction -> UserService -> DatabaseService -> DatabaseConfig
+  await circuit.dispose();
+}
+```
+  </TabItem>
+  <TabItem label="Flutter">
+```dart title="app.dart"
+import 'package:circuitry_flutter/circuitry_flutter.dart';
+import 'package:flutter/widgets.dart';
+
+enum AppScope { root }
+
+final class MyApp extends StatefulWidget {
+  const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  // Cache wire lists on State so parent rebuilds never recompile the circuit.
+  late final List<CircuitWire> _wires = [
+    Wire(() => const DatabaseConfig('app.db')),
+    AsyncWire.takes<DatabaseConfig>().to(
+      DatabaseService.open,
+      onDispose: (db) => db.close(),
+    ),
+    Wire.takes<DatabaseService>().to(UserService.new),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return CircuitProvider(
+      tag: AppScope.root,
+      wires: _wires,
+      builder: (context, state) => switch (state) {
+        CircuitReady() => const MainScreen(),
+        CircuitBuilding() => const SplashScreen(),
+        final CircuitFailure failure => CircuitErrorView(failure),
+      },
+    );
+  }
+}
+
+final class MainScreen extends StatelessWidget {
+  const MainScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      // InheritedModel leaf read: rebuilds only when its scope changes.
+      child: CircuitBuilder<UserService>(
+        builder: (context, user) => Text('Welcome, ${user.currentUser}'),
+      ),
+    );
+  }
+}
+```
+  </TabItem>
+  <TabItem label="Tooling">
+```yaml title="analysis_options.yaml"
+plugins:
+  circuitry_analyzer_plugin: ^0.1.0
+```
+
+```yaml title="pubspec.yaml"
+dev_dependencies:
+  circuitry_devtools_extension: ^0.5.2
+```
+
+```dart title="main.dart"
+import 'package:circuitry/circuitry.dart';
+
+void main() async {
+  // Enable VM Service extensions without importing circuitry_devtools_extension in lib/.
+  assert(() {
+    CircuitRegistry.instance.registerVmServiceExtensions();
+    return true;
+  }());
+
+  final circuit = await Circuit.build([/* ... */], debugTag: 'app');
+}
+```
+  </TabItem>
+</Tabs>
+
+<div class="circuitry-section-head not-content">
+  <div>
+    <h2 class="circuitry-section-title">Performance</h2>
+    <p class="circuitry-section-sub">
+      Untagged singletons sit in a direct <code>Map&lt;Type, Object?&gt;</code> with a private null
+      sentinel, so calling <code>circuit.get&lt;T&gt;()</code> never allocates a record tuple.
+    </p>
+  </div>
+</div>
+
+<BenchmarkStrip />
+
+</div>

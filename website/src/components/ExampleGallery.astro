@@ -1,0 +1,329 @@
+---
+interface Props {
+  filterable?: boolean;
+}
+
+const { filterable = false } = Astro.props;
+
+const allExamples = [
+  {
+    title: 'CLI Notes',
+    dir: 'dart_cli_notes',
+    runtime: 'Pure Dart',
+    kind: 'dart',
+    summary:
+      'A JSON-backed command-line app with tagged config, async file teardown, TriggerWire actions, Mermaid output, and an in-memory swap for tests.',
+    href: '/examples/dart/cli-notes/',
+  },
+  {
+    title: 'HTTP API Server',
+    dir: 'dart_http_api',
+    runtime: 'Pure Dart',
+    kind: 'dart',
+    summary:
+      'A dart:io REST server that opens primary and replica stores in parallel, serves live graph JSON at /graph, and drains connections in reverse order.',
+    href: '/examples/dart/http-api/',
+  },
+  {
+    title: 'ETL Worker Pipeline',
+    dir: 'dart_worker_pipeline',
+    runtime: 'Pure Dart',
+    kind: 'dart',
+    summary:
+      'A concurrent batch pipeline exercising parallel sources, collect-all wave failures with rollback errors, and DisposalException reporting.',
+    href: '/examples/dart/worker-pipeline/',
+  },
+  {
+    title: 'Payment Plugin Testing',
+    dir: 'dart_plugin_testing',
+    runtime: 'Pure Dart',
+    kind: 'dart',
+    summary:
+      'Swaps regional US and EU payment gateways for fakes using plain wire builder arguments. Also prints every DAG validation error.',
+    href: '/examples/dart/plugin-testing/',
+  },
+  {
+    title: 'Authenticated Session App',
+    dir: 'flutter_session_app',
+    runtime: 'Flutter',
+    kind: 'flutter',
+    summary:
+      'Pairs a global app scope with a per-user session scope that borrows the root HTTP client and closes its own repository on sign-out.',
+    href: '/examples/flutter/session-app/',
+  },
+  {
+    title: 'E-Commerce Checkout',
+    dir: 'flutter_ecommerce_checkout',
+    runtime: 'Flutter',
+    kind: 'flutter',
+    summary:
+      'Renders the storefront synchronously, then boots payment, fraud, and tax services in parallel only when a shopper enters checkout.',
+    href: '/examples/flutter/ecommerce-checkout/',
+  },
+  {
+    title: 'Offline-First Sync Engine',
+    dir: 'flutter_offline_sync',
+    runtime: 'Flutter',
+    kind: 'flutter',
+    summary:
+      'Keeps reactive UI state in Streams and ValueNotifiers while Circuitry manages a four-wave async graph and cancels subscriptions on unmount.',
+    href: '/examples/flutter/offline-sync/',
+  },
+  {
+    title: 'Multi-Tenant Analytics',
+    dir: 'flutter_analytics_dashboard',
+    runtime: 'Flutter',
+    kind: 'flutter',
+    summary:
+      'Shows nested providers sharing the same tenant tag (including while loading or failing) alongside InheritedModel isolation and live Mermaid output.',
+    href: '/examples/flutter/analytics-dashboard/',
+  },
+];
+---
+
+<div class="ex-section not-content" data-example-gallery>
+  {
+    filterable && (
+      <div class="ex-tabs" role="tablist" aria-label="Filter examples by runtime">
+        <button
+          type="button"
+          class="ex-tab"
+          role="tab"
+          aria-selected="true"
+          data-filter="all"
+        >
+          All examples
+        </button>
+        <button
+          type="button"
+          class="ex-tab"
+          role="tab"
+          aria-selected="false"
+          data-filter="dart"
+        >
+          Pure Dart
+        </button>
+        <button
+          type="button"
+          class="ex-tab"
+          role="tab"
+          aria-selected="false"
+          data-filter="flutter"
+        >
+          Flutter
+        </button>
+      </div>
+    )
+  }
+
+  <div class="ex-grid">
+    {
+      allExamples.map((ex) => (
+        <article class="ex-card" data-kind={ex.kind}>
+          <header class="ex-head">
+            <div class="ex-top">
+              <span class="ex-badge">{ex.runtime}</span>
+              <span class="ex-divider" aria-hidden="true" />
+              <code class="ex-dir">{ex.dir}</code>
+            </div>
+            <h3>
+              <a href={ex.href} class="card-link">
+                {ex.title}
+              </a>
+            </h3>
+          </header>
+          <p>{ex.summary}</p>
+        </article>
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  .ex-section {
+    margin-block: 1.25rem 0;
+  }
+
+  .ex-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    margin-block-end: 1.25rem;
+    border-block-end: 1px solid var(--c-border);
+  }
+
+  .ex-tab {
+    position: relative;
+    padding: 0 0 0.65rem;
+    border: 0;
+    background: transparent;
+    color: var(--c-ink-muted);
+    font-family: var(--sl-font);
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 0.14s ease;
+  }
+
+  .ex-tab:hover {
+    color: var(--c-ink);
+  }
+
+  .ex-tab[aria-selected='true'] {
+    color: var(--c-ink);
+  }
+
+  .ex-tab[aria-selected='true']::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: -1px;
+    block-size: 2px;
+    background: var(--c-ink);
+  }
+
+  .ex-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+  }
+
+  @media (max-width: 780px) {
+    .ex-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .ex-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 1.25rem 1.35rem;
+    border-radius: var(--c-radius-md);
+    background: var(--c-surface);
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .ex-card[hidden] {
+    display: none;
+  }
+
+  :root[data-theme='dark'] .ex-card {
+    border-color: var(--c-border);
+  }
+
+  .ex-card:has(a.card-link:hover) {
+    background: var(--c-surface-hover);
+  }
+
+  :root[data-theme='dark'] .ex-card:has(a.card-link:hover) {
+    border-color: var(--c-border-strong);
+  }
+
+  .ex-card:has(a.card-link:focus-visible) {
+    outline: 2px solid var(--c-ink);
+    outline-offset: 2px;
+  }
+
+  .ex-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .ex-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .ex-badge {
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--c-ink-secondary);
+  }
+
+  .ex-divider {
+    inline-size: 1px;
+    block-size: 0.8rem;
+    background: var(--c-border-strong);
+  }
+
+  .ex-dir {
+    font-family: var(--sl-font-mono);
+    font-size: 0.72rem;
+    color: var(--c-ink-muted);
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+
+  .ex-card h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+
+  .ex-card a.card-link {
+    color: var(--c-ink);
+    text-decoration: none;
+  }
+
+  .ex-card a.card-link:focus-visible {
+    outline: none;
+  }
+
+  .ex-card a.card-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  .ex-card p {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--c-ink-muted);
+    line-height: 1.55;
+  }
+</style>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>('[data-example-gallery]')) {
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const cards = Array.from(root.querySelectorAll<HTMLElement>('.ex-card'));
+    if (tabs.length === 0) continue;
+
+    const selectTab = (tab: HTMLButtonElement) => {
+      const filter = tab.dataset.filter ?? 'all';
+      for (const t of tabs) {
+        const active = t === tab;
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+        t.tabIndex = active ? 0 : -1;
+      }
+      for (const card of cards) {
+        const match = filter === 'all' || card.dataset.kind === filter;
+        card.hidden = !match;
+      }
+    };
+
+    for (const [index, tab] of tabs.entries()) {
+      tab.tabIndex = index === 0 ? 0 : -1;
+      tab.addEventListener('click', () => selectTab(tab));
+      tab.addEventListener('keydown', (event) => {
+        let nextIndex = index;
+        if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+        else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        tabs[nextIndex].focus();
+        selectTab(tabs[nextIndex]);
+      });
+    }
+  }
+</script>

@@ -22,7 +22,7 @@
 | Package | Version | Description |
 | --- | --- | --- |
 | [`circuitry`](packages/circuitry) | [![pub](https://img.shields.io/pub/v/circuitry.svg)](https://pub.dev/packages/circuitry) | Pure Dart dependency injection engine (~28 KB). Zero Flutter dependencies; runs on CLI, server, web, and mobile. |
-| [`circuitry_flutter`](packages/circuitry_flutter) | [![pub](https://img.shields.io/pub/v/circuitry_flutter.svg)](https://pub.dev/packages/circuitry_flutter) | Flutter bridge with `CircuitProvider`, `CircuitBuilder`, `InheritedWidget` scoping, `CircuitState` matching, and unmount disposal. |
+| [`circuitry_flutter`](packages/circuitry_flutter) | [![pub](https://img.shields.io/pub/v/circuitry_flutter.svg)](https://pub.dev/packages/circuitry_flutter) | Flutter bridge with `CircuitProvider`, `CircuitBuilder`, `InheritedModel` per-tag scoping, `CircuitState` matching, `CircuitErrorView`, and unmount disposal. |
 | [`circuitry_devtools_extension`](packages/circuitry_devtools_extension) | [![pub](https://img.shields.io/pub/v/circuitry_devtools_extension.svg)](https://pub.dev/packages/circuitry_devtools_extension) | Optional opt-in DevTools extension UI (`dev_dependencies`, auto-discovered via `config.yaml`). Interactive DAG canvas, wave waterfall profiler, and live wire inspector. |
 | [`circuitry_analyzer_plugin`](packages/circuitry_analyzer_plugin) | [![pub](https://img.shields.io/pub/v/circuitry_analyzer_plugin.svg)](https://pub.dev/packages/circuitry_analyzer_plugin) | First-party Dart Analysis Server plugin. Zero-config, default-enabled duplicate key, missing wire, action blueprint, and async-factory lints. |
 
@@ -178,7 +178,7 @@ class MainScreen extends StatelessWidget {
 - **DAG Validation & Runtime Cycle Detection**: `Circuit.build(wires)` validates the graph before instantiating singletons—throwing `DuplicateWireException`, `MissingWireException`, or `CircularDependencyException` (with exact cycle paths).
 - **Parallel Wave Resolution & Reverse-Wave Disposal**: `AsyncWire<T>` resolves concurrently wave-by-wave via `Future.wait(eagerError: false)`, settling all in-flight wires before rolling back initialized instances in reverse topological order and throwing `AsyncInitializationException` with all wave failures; `circuit.dispose()` tears down active instances in reverse topological order (`leaves -> roots`), aggregating errors into `DisposalException`.
 - **Type-Safe Chaining & Action Blueprints**: Chain dependencies with `.takes<A>()` / `.takesTagged<B, K>(tag)` and constructor tear-offs (`.to(UserService.new)`). `Wire.tag` / `takesTagged` infer `K` from the enum argument (dot-shorthands require an explicit concrete enum context type), and builder `.to<T>` accepts `{Enum? tag}` so single explicit type arguments compile. `TriggerWire<T extends CircuitAction>` lazily evaluates and retains callable action singletons for zero-churn invocations.
-- **Scoped Flutter Integration**: `CircuitProvider` manages async build lifecycles, `didUpdateWidget` epoch race prevention, unmount disposal, and O(1) tagged ancestor lookups (`Map<Enum, Circuit>`). `CircuitBuilder<T>` localizes dependency reads to leaf widgets.
+- **Scoped Flutter Integration**: `CircuitProvider` manages async build lifecycles, `didUpdateWidget` epoch race prevention, unmount disposal, `InheritedModel` per-tag scoping with same-tag lexical shadowing, and O(1) tagged ancestor lookups (`Map<Enum, CircuitState>`). `CircuitBuilder<T>` localizes dependency reads to leaf widgets, and `CircuitErrorView` tree-shakes diagnostics out of release builds.
 - **Zero-Overhead Introspection, DevTools & Static Analysis**: `Circuit.graph` exposes read-only `CircuitGraphView` (`maxLevel == -1` on empty graphs, lazy `reverseDependencies`), and `circuit.inspect()` returns an immutable point-in-time snapshot (`dependentsOf`, `dependenciesOf`, `topologicalOrder`, `toMermaid()`, `toJson()`) that tree-shakes away when unused. Debug-only `CircuitRegistry` tracks `CircuitStatus` and exposes VM Service endpoints (`ext.circuitry.*`, gated by `CircuitRegistry.instance.isEnabled`) with zero overhead in profile/release, paired with the opt-in `circuitry_devtools_extension` UI bundle (`dev_dependencies`). `circuitry_analyzer_plugin` shifts duplicate key, missing wire, `CircuitAction`, and async-`Wire` checks to edit time (cycle detection remains runtime-only).
 
 ---
@@ -334,7 +334,7 @@ circuitry/
 │       └── test/                  # Widget, lifecycle, and integration tests
 ├── analysis_options.yaml          # Strict static analysis rules
 ├── pubspec.yaml                   # Root pub workspace
-├── website/                       # VitePress documentation website
+├── website/                       # Astro Starlight + Vite+ documentation website
 └── README.md
 ```
 

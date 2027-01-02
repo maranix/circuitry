@@ -1,0 +1,204 @@
+---
+const packages = [
+  {
+    name: 'circuitry',
+    meta: 'v0.5.2 · ~28 KB · Pure Dart',
+    description:
+      'The core DAG compiler and container. Validates keys and cycles, starts AsyncWires in parallel waves, memoizes TriggerWire actions, and exports Mermaid or JSON snapshots. Ships with zero Flutter dependencies.',
+    cta: 'Read the Dart guide',
+    href: '/guides/pure-dart/',
+    icon: 'core',
+  },
+  {
+    name: 'circuitry_flutter',
+    meta: 'v0.5.2 · Widgets only',
+    description:
+      'Binds Circuit lifecycles to the widget tree using InheritedModel scoping per tag. Handles same-tag shadowing, CircuitBuilder leaf reads, side-effect listeners, and debug-only error panels.',
+    cta: 'Read the Flutter guide',
+    href: '/guides/flutter/',
+    icon: 'layers',
+  },
+  {
+    name: 'circuitry_analyzer_plugin',
+    meta: 'v0.1.0 · Analysis Server',
+    description:
+      'Runs four default warning rules inside Dart and Flutter IDEs and CLI analysis. Catches duplicate keys, missing dependencies, CircuitAction misuse, and async closures inside sync Wire recipes.',
+    cta: 'See all 4 rules',
+    href: '/tooling/analyzer-plugin/',
+    icon: 'check',
+  },
+  {
+    name: 'circuitry_devtools_extension',
+    meta: 'v0.5.2 · Opt-in dev_dependency',
+    description:
+      'Adds a Circuitry tab to DevTools with an interactive DAG canvas, a startup wave waterfall, live wire initialization, and Mermaid, JSON, or SVG export. Excluded from release binaries.',
+    cta: 'Set up DevTools',
+    href: '/tooling/devtools/',
+    icon: 'graph',
+  },
+];
+---
+
+<div class="pkg-bento not-content">
+  {
+    packages.map((pkg) => (
+      <article class="pkg-card">
+        <div class="pkg-icon" aria-hidden="true">
+          {pkg.icon === 'core' && (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="6" cy="6" r="2.5"></circle>
+              <circle cx="6" cy="18" r="2.5"></circle>
+              <circle cx="18" cy="12" r="2.5"></circle>
+              <path d="M8.5 7.2 15.5 10.8"></path>
+              <path d="M8.5 16.8 15.5 13.2"></path>
+            </svg>
+          )}
+          {pkg.icon === 'layers' && (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+              <polyline points="2 17 12 22 22 17"></polyline>
+              <polyline points="2 12 12 17 22 12"></polyline>
+            </svg>
+          )}
+          {pkg.icon === 'check' && (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 12l2 2 4-4"></path>
+              <path d="M12 3a9 9 0 1 0 9 9"></path>
+              <path d="M21 3v5h-5"></path>
+            </svg>
+          )}
+          {pkg.icon === 'graph' && (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="6" height="6" rx="1"></rect>
+              <rect x="15" y="4" width="6" height="6" rx="1"></rect>
+              <rect x="9" y="14" width="6" height="6" rx="1"></rect>
+              <path d="M6 10v2a2 2 0 0 0 2 2h1"></path>
+              <path d="M18 10v2a2 2 0 0 1-2 2h-1"></path>
+            </svg>
+          )}
+        </div>
+
+        <header class="pkg-header">
+          <h3>
+            <a href={pkg.href} class="card-link">{pkg.name}</a>
+          </h3>
+          <span class="pkg-meta">{pkg.meta}</span>
+        </header>
+
+        <p>{pkg.description}</p>
+
+        <footer class="pkg-footer">
+          <span class="pkg-cta">{pkg.cta}</span>
+        </footer>
+      </article>
+    ))
+  }
+</div>
+
+<style>
+  .pkg-bento {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-block: 1.25rem 0;
+  }
+
+  @media (max-width: 780px) {
+    .pkg-bento {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .pkg-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.6rem 1.7rem;
+    border-radius: var(--c-radius-md);
+    background: var(--c-surface);
+    border: 1px solid transparent;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+  }
+
+  :root[data-theme='dark'] .pkg-card {
+    border-color: var(--c-border);
+  }
+
+  .pkg-card:has(a.card-link:hover) {
+    background: var(--c-surface-hover);
+  }
+
+  :root[data-theme='dark'] .pkg-card:has(a.card-link:hover) {
+    border-color: var(--c-border-strong);
+  }
+
+  .pkg-card:has(a.card-link:focus-visible) {
+    outline: 2px solid var(--c-ink);
+    outline-offset: 2px;
+  }
+
+  .pkg-icon {
+    color: var(--c-ink);
+    display: inline-flex;
+  }
+
+  .pkg-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .pkg-card h3 {
+    margin: 0;
+    font-family: var(--sl-font-mono);
+    font-size: 1.05rem;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+
+  .pkg-meta {
+    font-size: 0.78rem;
+    color: var(--c-ink-muted);
+  }
+
+  .pkg-card a.card-link {
+    color: var(--c-ink);
+    text-decoration: none;
+  }
+
+  .pkg-card a.card-link:focus-visible {
+    outline: none;
+  }
+
+  .pkg-card a.card-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  .pkg-card p {
+    margin: 0;
+    flex: 1;
+    font-size: 0.92rem;
+    color: var(--c-ink-muted);
+    line-height: 1.58;
+  }
+
+  .pkg-footer {
+    margin-block-start: 0.35rem;
+  }
+
+  .pkg-cta {
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: var(--c-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--c-border-strong);
+    text-underline-offset: 4px;
+  }
+
+  .pkg-card:has(a.card-link:hover) .pkg-cta {
+    text-decoration-color: var(--c-ink);
+  }
+</style>

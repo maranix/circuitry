@@ -181,7 +181,7 @@ All four warning rules (`circuitry_duplicate_wire`, `circuitry_missing_wire`, `c
 
 ## Flutter Integration
 
-For Flutter applications, see [`circuitry_flutter`](https://pub.dev/packages/circuitry_flutter), which provides `CircuitProvider`, `CircuitState` pattern matching, and `InheritedWidget` scoping.
+For Flutter applications, see [`circuitry_flutter`](https://pub.dev/packages/circuitry_flutter), which provides `CircuitProvider`, `CircuitBuilder`, `CircuitState` pattern matching, `CircuitErrorView`, and `InheritedModel` per-tag scoping.
 
 ---
 

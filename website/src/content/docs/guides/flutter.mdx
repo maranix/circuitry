@@ -1,0 +1,137 @@
+---
+title: Flutter Integration
+description: Manage Circuit lifecycles inside Flutter trees with CircuitProvider, InheritedModel scoping, CircuitBuilder, listener callbacks, and CircuitErrorView.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`circuitry_flutter` uses only `package:flutter/widgets.dart` and `package:flutter/foundation.dart`, so it pulls in zero Material dependencies. It also re-exports all of `package:circuitry/circuitry.dart`.
+
+## Wiring a root `CircuitProvider`
+
+```dart title="main.dart"
+import 'package:circuitry_flutter/circuitry_flutter.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+enum AppScope { global }
+
+void main() {
+  if (kDebugMode) {
+    CircuitRegistry.instance.registerVmServiceExtensions();
+  }
+  runApp(const MyApp());
+}
+
+final class MyApp extends StatefulWidget {
+  const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  // Keep wire lists on State (or static final), never inline inside build().
+  late final List<CircuitWire> _wires = [
+    Wire(() => const DatabaseConfig('app.db')),
+    AsyncWire.takes<DatabaseConfig>().to(
+      DatabaseService.open,
+      onDispose: (db) => db.close(),
+    ),
+    Wire.takes<DatabaseService>().to(UserService.new),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return CircuitProvider(
+      tag: AppScope.global,
+      wires: _wires,
+      listener: (context, state) => switch (state) {
+        CircuitBuilding() => debugPrint('Building circuit...'),
+        CircuitReady(:final circuit) => debugPrint(
+          'Ready (${circuit.graph.wireMap.length} wires)',
+        ),
+        CircuitFailure(:final error) => debugPrint('Failed: $error'),
+      },
+      builder: (context, state) => switch (state) {
+        CircuitBuilding() => const SplashScreen(),
+        CircuitReady() => const MainScreen(),
+        final CircuitFailure failure => CircuitErrorView(failure),
+      },
+    );
+  }
+}
+```
+
+<Aside type="caution" title="Two mistakes that trip up almost everyone once">
+  1. **Allocating `wires: [...]` inside `build()`.** `CircuitWire` uses object identity, so creating a fresh list on every rebuild tells `CircuitProvider` to dispose and recompile your whole graph. Cache the list on `State` or as `static final`. (`CircuitProvider` also snapshots `_lastWires = List.unmodifiable(widget.wires)` to detect in-place list edits.)
+  2. **Calling `CircuitProvider.of(context)` inside `listener`.** The `listener`'s `BuildContext` sits **above** `_CircuitScope`. Pull the container straight from `CircuitReady(:final circuit)` in `state` instead.
+</Aside>
+
+## Wires are recipes, not shared instances
+
+If you pass the same `Wire` variable into two different `CircuitProvider`s, each provider builds and owns a separate instance. Disposing the child circuit leaves the root's instance untouched.
+
+When you want two scopes to share one instance, register it only in a tagged ancestor `CircuitProvider` and read it via `CircuitProvider.of(context, tag: AppScope.global).get<MyService>()` or `CircuitBuilder<MyService>(circuitTag: AppScope.global, ...)`. If a child `AsyncWire` needs that instance during startup, pass it into the child wire builder without an `onDispose` hook (see [`flutter_session_app`](/examples/flutter/session-app/)).
+
+## Leaf reads with `CircuitBuilder<T>`
+
+`CircuitBuilder<T>` pulls a single dependency right where a widget needs it and subscribes only to that scope's `InheritedModel` aspect:
+
+```dart
+enum Environment { dev, prod }
+
+// Untagged dependency from the nearest CircuitProvider
+CircuitBuilder<UserService>(
+  builder: (context, user) => Text('Welcome, ${user.currentUser}'),
+)
+
+// Tagged dependency from an ancestor tagged CircuitProvider
+CircuitBuilder<DatabaseConfig>.tagged(
+  tag: Environment.prod,
+  circuitTag: AppScope.global,
+  builder: (context, config) => Text('DB: ${config.path}'),
+)
+```
+
+`CircuitBuilder` only handles dependency lookup. It does not listen for field changes inside your service. Expose a `ValueListenable` or `Stream` from the service and pair it with `ValueListenableBuilder` or `StreamBuilder` in the widget tree.
+
+## Nested scopes and same-tag shadowing
+
+`_CircuitScope` extends `InheritedModel<Object>` and stores `Map<Enum, CircuitState> taggedStates` as its single source of truth (memoized via `_TaggedStatesCache`).
+
+- `CircuitProvider.of(context, tag: AppScope.global)` runs in **O(1)** without walking ancestors.
+- Changing one scope only rebuilds widgets subscribed to that tag (or the nearest untagged scope).
+- Nesting a second provider with the same `tag` shadows the outer provider in **all** states, including while `CircuitBuilding` and `CircuitFailure`.
+- `CircuitProvider.of` throws distinct `StateError` messages for absent, building, and failed scopes, hiding raw `$error` details outside `kDebugMode`.
+
+[`flutter_analytics_dashboard`](/examples/flutter/analytics-dashboard/) shows same-tag multi-tenant shadowing in action.
+
+## `CircuitErrorView` in debug vs release
+
+`CircuitErrorView(failure)` is a pure-widgets diagnostic panel with zero Material dependency. In `kDebugMode`, it renders a scrollable dark view covering every `CircuitException` subtype, including `AsyncInitializationException` wave failures, `rollbackErrors`, cycle paths, and stack traces. In profile and release builds, `if (!kDebugMode) return const _ReleaseCircuitErrorFallback();` lets the compiler tree-shake every dependency name, wire key, cycle path, and trace out of your binary.
+
+## Updates and unmount teardown
+
+If `wires` change while an earlier build is still in flight, a monotonic epoch counter prevents the stale completion from overwriting the active circuit and disposes it instead. Unmounting disposes the container in reverse topological order. Any async disposal errors from `didUpdateWidget`, stale completions, or `dispose()` go straight to `FlutterError.reportError`.
+
+## Widget tests with `CircuitProvider.value`
+
+Pass a pre-built `Circuit` into `CircuitProvider.value` to mount a screen directly in tests. It skips `CircuitRegistry` and leaves disposal ownership to your test (`addTearDown(circuit.dispose)`):
+
+```dart
+final testCircuit = await Circuit.build([
+  Wire<TaskRepository>(() => fakeRepository),
+]);
+addTearDown(testCircuit.dispose);
+
+await tester.pumpWidget(
+  Directionality(
+    textDirection: TextDirection.ltr,
+    child: CircuitProvider.value(
+      value: testCircuit,
+      child: const TasksScreen(),
+    ),
+  ),
+);
+```

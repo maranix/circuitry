@@ -1,0 +1,41 @@
+---
+title: dart_http_api
+description: A dart:io REST API server that opens stores in parallel, exposes live graph JSON at /graph, and shuts down in reverse wave order.
+sidebar:
+  order: 2
+---
+
+`examples/dart_http_api` is a multi-environment `dart:io` REST server built with six topological waves.
+
+## Startup waves
+
+- Wave 0 (roots): `ApiConfig` (tagged by `Environment`), `Clock`, `Logger`
+- Wave 1 (parallel `AsyncWire`s): `UserStore#primary`, `UserStore#readReplica`, `CacheClient`
+- Wave 2: `OrderRepository`, `GetHealthAction` (`TriggerWire`)
+- Wave 3: `CreateOrderAction` (`TriggerWire`)
+- Wave 4: `ApiRouter`
+- Wave 5: `ApiServer` (bound `HttpServer`)
+
+When `circuit.dispose()` runs, `ApiServer` closes before `OrderRepository`, `OrderRepository` closes before both `UserStore` instances and `CacheClient`, and those close before `Logger`.
+
+## Endpoints
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| `GET` | `/health` | Runs `GetHealthAction` with a live introspection snapshot |
+| `GET` | `/users` | Reads users from `UserStore#readReplica` |
+| `GET` | `/orders` | Lists orders alongside the cached order count |
+| `POST` | `/orders` | Validates the user on `UserStore#primary` and creates an order via `CreateOrderAction` |
+| `GET` | `/graph` | Returns `circuit.inspect().toJson()` |
+
+## Run and test
+
+```bash
+cd examples/dart_http_api
+
+dart run bin/server.dart
+dart run bin/server.dart --env prod --port 9090
+dart test
+```
+
+[View source on GitHub →](https://github.com/maranix/circuitry/tree/main/examples/dart_http_api)
