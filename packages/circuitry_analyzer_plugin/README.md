@@ -20,7 +20,7 @@ Add `circuitry_analyzer_plugin` under the top-level `plugins` section of your `a
 
 ```yaml
 plugins:
-  circuitry_analyzer_plugin: ^0.1.0
+  circuitry_analyzer_plugin: ^0.6.0
 ```
 
 During local monorepo development, you can reference the local package path:

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 ### Breaking Changes (Re-exported from `circuitry`)
 - **`AsyncInitializationException`**: Async wave resolution now uses `Future.wait(eagerError: false)` so all in-flight wires settle before reverse-wave rollback, throwing a single `AsyncInitializationException` (`waveLevel`, `keys`, `errors`, `stackTraces`, `rollbackErrors`, and formatted `toString()`).
@@ -18,6 +18,9 @@
 - Snapshot `_lastWires` in `CircuitProvider` to detect in-place mutation of caller-owned wire lists.
 - Guard `didUpdateWidget` `CircuitBuilding` listener microtasks against duplicate/stale transitions and remove the redundant `setState` call.
 - Distinguish absent, `CircuitBuilding`, and `CircuitFailure` states in `CircuitProvider.of` `StateError` messages (omitting error details outside `kDebugMode`).
+
+### Dependencies
+- Bump `circuitry` dependency constraint to `^0.6.0`.
 
 ### Cleanup
 - Collapsed `_CircuitWireProvider` + `_CircuitWireStateful` into a single `StatefulWidget` hop.

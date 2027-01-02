@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 ### Breaking Changes
 - **Collect-All Async Wave Resolution**: `_resolveAsyncWaves` now uses `Future.wait(eagerError: false)` so all in-flight wires settle before reverse-wave rollback, throwing a single `AsyncInitializationException` (with `waveLevel`, `keys`, `errors`, `stackTraces`, `rollbackErrors`, and formatted `toString()`) for one or more wave failures.
@@ -16,6 +16,7 @@
 - Assign collision-free deterministic node IDs, escape labels, and deduplicate edges in `toMermaid()`.
 - Deduplicate identical dependency keys in wire builders; guard re-entrant `dispose()` during sync resolution; await in-flight `_disposeFuture` on concurrent `dispose()`.
 - Add `WireDisposalError`, populate `DisposalException.entries` with `key`/`waveLevel`/`error`/`stackTrace`, preserve `rollbackErrors` on `AsyncInitializationException` instead of swallowing rollback disposal failures, and include full per-failure stack-trace formatting in `toString()`.
+- Forward non-`DisposalException` rollback errors, `DisposalException` alongside non-`AsyncInitializationException` build errors, and re-entrant sync factory / late-resolving `AsyncWire` disposal failures (including non-`void` `Future` rejections) to `Zone.current.handleUncaughtError` instead of dropping them.
 - Harden `CircuitRegistry` with `_CircuitEntry`, `CircuitStatus` (`building`, `ready`, `failed`, `disposed`), `isEnabled` (deprecating `areExtensionsRegistered`), non-`ready` and ambiguous-key guards in `forceResolveWire`, and proper unexpected-error propagation in `registerVmServiceExtensions()`.
 
 ### Performance

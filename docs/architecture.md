@@ -253,7 +253,7 @@ flowchart TD
 - Enabled in user projects via the top-level `plugins` section in `analysis_options.yaml`:
   ```yaml
   plugins:
-    circuitry_analyzer_plugin: ^0.1.0
+    circuitry_analyzer_plugin: ^0.6.0
   ```
 - **Package-Origin & Resolved Key Matching:** All rules verify declaring package URI (`package:circuitry/` or `package:circuitry_flutter/`), support prefixed imports (e.g., `as c`), read resolved `typeArgumentTypes` in `.takes()`/`.takesTagged()`, match tags via canonical `WireTag` identity (dot-shorthands, aliases, `const` enum refs, opaque dynamic tags), and ignore `InvalidType`/`DynamicType` to prevent false positives.
 - **Default Warning Rules:** All rules are registered via `registry.registerWarningRule(...)`, giving them warning-level severity and enabling them by default without requiring `diagnostics:` YAML entries.

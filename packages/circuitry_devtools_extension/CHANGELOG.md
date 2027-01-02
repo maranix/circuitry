@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 - **Breaking:** Remove deprecated `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` wrappers (`lib/src/registration.dart`) and drop the `circuitry` package dependency; enable/disable VM Service extensions directly via `CircuitRegistry.instance.registerVmServiceExtensions()` / `unregisterVmServiceExtensions()` from `package:circuitry/circuitry.dart` (or `package:circuitry_flutter/circuitry_flutter.dart`).
-- Bump `material_ui` constraint to `^1.14.0` and `extension/devtools/config.yaml` version to `0.5.2`.
+- Bump `material_ui` constraint to `^1.14.0` and `extension/devtools/config.yaml` version to `0.6.0`.
 - Fix `WireNode` equality/hashCode to include `dependencies`, freeze `fromJson`/`copyWith` dependency lists, and allow clearing nullable fields in `copyWith`.
 - Fix `CircuitGraphData.computeCriticalPath()` to weight each node by its own `effectiveDurationMs`, add `computeCriticalPathEdges()` and `hasMeasuredDurations`, guard empty `topologicalOrder`, XML-escape `toSvg()` with distinct state/action styling, and align `toMermaid()` with `CircuitIntrospection.toMermaid()`.
 - Fix `CircuitLifecycleStatus.fromState` for empty ready circuits and clamp `CircuitSummary.uninitializedWireCount` at `0`.

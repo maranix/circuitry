@@ -242,7 +242,7 @@ To inspect your Flutter application's dependency graphs in DevTools without bloa
 1. Add `circuitry_devtools_extension` to your Flutter app's `dev_dependencies` so DevTools discovers `extension/devtools/config.yaml` automatically:
 ```yaml
 dev_dependencies:
-  circuitry_devtools_extension: ^0.5.2
+  circuitry_devtools_extension: ^0.6.0
 ```
 
 2. Enable the VM Service extensions in your `main()` function during debug mode using `CircuitRegistry.instance.registerVmServiceExtensions()` (re-exported by `circuitry_flutter`). Do **not** import `circuitry_devtools_extension` inside `lib/`, which triggers `depend_on_referenced_packages`:
@@ -272,7 +272,7 @@ For real-time edit-time validation and best practice warnings across your Flutte
 
 ```yaml
 plugins:
-  circuitry_analyzer_plugin: ^0.1.0
+  circuitry_analyzer_plugin: ^0.6.0
 ```
 
 All four warning rules (`circuitry_duplicate_wire`, `circuitry_missing_wire`, `circuitry_prefer_trigger_wire`, and `circuitry_avoid_async_in_wire`) are enabled by default with zero extra configuration. Circular dependency detection runs at runtime during `Circuit.build(wires)`.

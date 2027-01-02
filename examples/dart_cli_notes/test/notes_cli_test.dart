@@ -30,13 +30,13 @@ void main() {
       final err = StringBuffer();
 
       final addCode = await runNotesCli(
-        ['--file', notesPath, 'add', 'Ship Circuitry 0.5.2'],
+        ['--file', notesPath, 'add', 'Ship Circuitry 0.6.0'],
         out: addOut,
         err: err,
         env: .test,
       );
       expect(addCode, 0);
-      expect(addOut.toString(), contains('Added #1: Ship Circuitry 0.5.2'));
+      expect(addOut.toString(), contains('Added #1: Ship Circuitry 0.6.0'));
       expect(err.toString(), isEmpty);
 
       // New CLI invocation builds a fresh circuit and reads from disk.
@@ -48,7 +48,7 @@ void main() {
         env: .test,
       );
       expect(listCode, 0);
-      expect(listOut.toString(), contains('#1 Ship Circuitry 0.5.2'));
+      expect(listOut.toString(), contains('#1 Ship Circuitry 0.6.0'));
 
       final clearOut = StringBuffer();
       final clearCode = await runNotesCli(

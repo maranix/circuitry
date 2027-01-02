@@ -226,7 +226,7 @@ To inspect your dependency graphs in Dart / Flutter DevTools without adding the 
 1. Add `circuitry_devtools_extension` to `dev_dependencies` so DevTools discovers `extension/devtools/config.yaml` automatically via `package_config.json`:
 ```yaml
 dev_dependencies:
-  circuitry_devtools_extension: ^0.5.2
+  circuitry_devtools_extension: ^0.6.0
 ```
 
 2. Enable the VM Service extensions in debug mode using `CircuitRegistry.instance.registerVmServiceExtensions()` from `package:circuitry/circuitry.dart` (also re-exported by `package:circuitry_flutter/circuitry_flutter.dart`). **Do not** import `package:circuitry_devtools_extension/...` inside `lib/`—importing a `dev_dependency` from `lib/` triggers `depend_on_referenced_packages` and breaks release builds / `pub publish`.
@@ -276,7 +276,7 @@ To get real-time in-editor validation and best practice warnings across your pro
 1. Add `circuitry_analyzer_plugin` under the top-level `plugins` section of your `analysis_options.yaml`:
 ```yaml
 plugins:
-  circuitry_analyzer_plugin: ^0.1.0
+  circuitry_analyzer_plugin: ^0.6.0
 ```
 
 2. All four warning rules are **enabled by default** with zero configuration required:
