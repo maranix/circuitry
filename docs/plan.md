@@ -2,6 +2,13 @@
 
 ## Next
 
+- Audit fixes & refactoring on `packages/circuitry_flutter` (PR against `dev`):
+  - Fix same-tag lexical shadowing during `CircuitBuilding`/`CircuitFailure`, report disposal failures to `FlutterError.reportError`, guard `CircuitBuilding` listener microtasks against duplicate/stale transitions, and snapshot `_lastWires` to detect in-place list mutation.
+  - Remove redundant `setState` in `didUpdateWidget`, distinguish absent vs building vs failed in `CircuitProvider.of` error messages, and document `listener`'s `BuildContext` (use `CircuitReady(:final circuit)`) and `Wire` recipe identity/isolation semantics.
+  - Switch `_CircuitScope` to `InheritedModel<Object?>`, memoize merged `taggedCircuits` with `identical` short-circuits, and collapse `_CircuitWireProvider` + `_CircuitWireStateful` into a single `StatefulWidget` hop.
+  - Export pure-widgets `CircuitErrorView` (full structured error UI strictly gated behind `kDebugMode` so release binaries tree-shake all dependency details and render a generic fallback).
+  - Modernize `CircuitBuilder.tagged` (`const new tagged`), fix example/README inline-wire and `LoggerService.wire` traps, tighten `example/analysis_options.yaml`, sync docs/changelog, and add regression tests.
+
 ## Done this release
 
 - Complete `packages/circuitry` audit fixes and refactoring: read-only `CircuitGraphView` with iterative DFS, lazy `reverseDependencies`, and `maxLevel == -1` for empty graphs; collect-all async waves (`eagerError: false`) throwing `AsyncInitializationException` and formatted `DisposalException`; snapshot `CircuitIntrospection`, fixed `WireDescriptor` equality, collision-free `toMermaid()`, deduplicated builders with narrowed `.to<T>`, single untagged storage with `_nullSentinel`, re-entrant dispose guard, and hardened `CircuitRegistry` (`CircuitStatus`, `isEnabled`, `forceResolveWire` guards).
