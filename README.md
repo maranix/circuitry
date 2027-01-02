@@ -200,22 +200,22 @@ dart compile exe benchmark/compilation_benchmark.dart -o /tmp/compilation_bench 
 
 ### Measured Throughput & Latency
 
-> **Benchmark Environment:** Dart **AOT** (`dart compile exe`, warmup + trimmed median of 7 rounds; retrieval net latency subtracts a calibrated `1.54 ns/iter` empty-loop baseline).
-> **CPU:** `Intel(R) Xeon(R) CPU @ 2.00GHz` (4 vCPUs, `x86_64`) · **OS:** `Linux 6.18.65 x86_64` · **Dart SDK:** `3.14.0 (stable)`.
+> **Benchmark Environment:** Dart **AOT** (`dart compile exe`, warmup + trimmed median of 7 rounds; retrieval net latency subtracts a calibrated `2.82 ns/iter` empty-loop baseline).
+> **CPU:** `Intel(R) Core(TM) i5-5350U CPU @ 1.80GHz` (4 logical CPUs, `x86_64`) · **OS:** `Darwin 25.6.0 x86_64` · **Dart SDK:** `3.14.4 (stable)`.
 
 | Benchmark Operation | Throughput | Net Latency | Description |
 | --- | --- | --- | --- |
-| `circuit.get<T>()` (Untagged Root) | **55,875,286 ops/sec** | **17.90 ns/op** | Direct type-indexed lookup (gross: 19.44 ns/op) |
-| `circuit.get<T>()` (Untagged Leaf) | **60,931,026 ops/sec** | **16.41 ns/op** | Leaf dependency hot-path retrieval (gross: 17.95 ns/op) |
-| Polymorphic interleaved reads | **67,317,402 ops/sec** | **14.86 ns/op** | 5 distinct singletons in rotation (gross: 16.40 ns/op) |
-| `circuit.getTagged<T, K>(tag)` | **19,000,209 ops/sec** | **52.63 ns/op** | Record tuple key `(Type, Enum)` lookup (gross: 54.17 ns/op) |
-| `circuit.get<Action>()` | **51,140,432 ops/sec** | **19.55 ns/op** | Retained action singleton retrieval (gross: 21.09 ns/op) |
-| Action direct invocation | *Timer floor* | **< 1.00 ns/op** | Direct `action(...)` call (gross: 1.54 ns/op, within loop baseline) |
-| `circuit.get<Action>()(...)` | **48,372,273 ops/sec** | **20.67 ns/op** | Combined lookup + action invocation (gross: 22.21 ns/op) |
-| Micro DAG Compilation (10 nodes) | **34,843 comp/sec** | **28.70 µs/comp** | Cycle detection, missing check, wave grouping |
-| Feature DAG Compilation (35 nodes) | **11,161 comp/sec** | **89.60 µs/comp** | Multi-wave dependency compilation |
-| Monolith DAG Compilation (100 nodes) | **4,592 comp/sec** | **217.77 µs/comp** | Large graph validation & topological ordering |
-| Deep Chain Compilation (1,000 nodes) | **464 comp/sec** | **2,157.29 µs/comp** | Linear-time wave bucketing over a 999-deep chain |
+| `circuit.get<T>()` (Untagged Root) | **52,537,564 ops/sec** | **19.03 ns/op** | Direct type-indexed lookup (gross: 21.85 ns/op) |
+| `circuit.get<T>()` (Untagged Leaf) | **57,100,440 ops/sec** | **17.51 ns/op** | Leaf dependency hot-path retrieval (gross: 20.33 ns/op) |
+| Polymorphic interleaved reads | **52,737,053 ops/sec** | **18.96 ns/op** | 5 distinct singletons in rotation (gross: 21.78 ns/op) |
+| `circuit.getTagged<T, K>(tag)` | **15,124,932 ops/sec** | **66.12 ns/op** | Record tuple key `(Type, Enum)` lookup (gross: 68.94 ns/op) |
+| `circuit.get<Action>()` | **61,931,009 ops/sec** | **16.15 ns/op** | Retained action singleton retrieval (gross: 18.97 ns/op) |
+| Action direct invocation | *Timer floor* | **< 1.00 ns/op** | Direct `action(...)` call (gross: 1.23 ns/op, within loop baseline) |
+| `circuit.get<Action>()(...)` | **46,844,990 ops/sec** | **21.35 ns/op** | Combined lookup + action invocation (gross: 24.17 ns/op) |
+| Micro DAG Compilation (10 nodes) | **55,639 comp/sec** | **17.97 µs/comp** | Cycle detection, missing check, wave grouping |
+| Feature DAG Compilation (35 nodes) | **14,970 comp/sec** | **66.80 µs/comp** | Multi-wave dependency compilation |
+| Monolith DAG Compilation (100 nodes) | **6,506 comp/sec** | **153.70 µs/comp** | Large graph validation & topological ordering |
+| Deep Chain Compilation (1,000 nodes) | **597 comp/sec** | **1,674.26 µs/comp** | Linear-time wave bucketing over a 999-deep chain |
 
 ---
 
