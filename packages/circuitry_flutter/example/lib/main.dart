@@ -7,7 +7,7 @@ void main() {
 
 /// Simple logging service.
 final class LoggerService {
-  static Wire<LoggerService> get wire => .new(LoggerService.new);
+  static final Wire<LoggerService> wire = .new(LoggerService.new);
 
   void log(String message) {
     // ignore: avoid_print
@@ -35,10 +35,16 @@ final class AppDatabase({
   }
 }
 
+/// Action that pings the active [AppDatabase] and returns a status message.
+final class PingDatabaseAction(final AppDatabase _database)
+    implements CircuitAction {
+  String call() => 'Ping OK: ${_database.connectionString}';
+}
+
 /// Application configuration model.
 final class const AppConfig({
   required final String appName,
-  required final String version,
+  required final String environment,
 });
 
 /// Root application widget demonstrating [CircuitProvider].
@@ -53,11 +59,11 @@ class _CircuitryExampleAppState extends State<CircuitryExampleApp> {
   @override
   void initState() {
     super.initState();
-    // 1. Declare synchronous and asynchronous wires
+    // 1. Declare synchronous, asynchronous, and action trigger wires
     final configWire = Wire(
       () => const AppConfig(
         appName: 'Circuitry Flutter Example',
-        version: '0.5.2',
+        environment: 'production',
       ),
     );
 
@@ -67,7 +73,12 @@ class _CircuitryExampleAppState extends State<CircuitryExampleApp> {
       onDispose: (db) => db.close(),
     );
 
-    _wires = [LoggerService.wire, configWire, dbWire];
+    // Action singleton wire evaluated lazily on first lookup
+    final pingWire = TriggerWire.takes<AppDatabase>().to(
+      PingDatabaseAction.new,
+    );
+
+    _wires = [LoggerService.wire, configWire, dbWire, pingWire];
   }
 
   @override
@@ -80,10 +91,22 @@ class _CircuitryExampleAppState extends State<CircuitryExampleApp> {
       ),
       home: CircuitProvider(
         wires: _wires,
+        listener: (_, state) => switch (state) {
+          CircuitBuilding() => debugPrint(
+            '[Circuitry] Compiling dependency graph...',
+          ),
+          // Read from CircuitReady's circuit rather than CircuitProvider.of(context)
+          CircuitReady(:final circuit) => circuit.get<LoggerService>().log(
+            'Circuit ready (${circuit.graph.wireMap.length} wires).',
+          ),
+          CircuitFailure(:final error) => debugPrint(
+            '[Circuitry] Initialization failed: $error',
+          ),
+        },
         builder: (context, state) => switch (state) {
           CircuitBuilding() => const Center(
             child: Directionality(
-              textDirection: TextDirection.ltr,
+              textDirection: .ltr,
               child: Text(
                 'Compiling dependency graph...',
                 style: TextStyle(color: Color(0xFFFFFFFF), fontSize: 16),
@@ -91,57 +114,59 @@ class _CircuitryExampleAppState extends State<CircuitryExampleApp> {
             ),
           ),
           CircuitReady() => const HomeScreen(),
-          CircuitFailure(:final error) => Center(
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Text(
-                'Initialization failed: $error',
-                style: const TextStyle(color: Color(0xFFFF5252), fontSize: 16),
-              ),
-            ),
-          ),
+          final CircuitFailure failure => CircuitErrorView(failure),
         },
       ),
     );
   }
 }
 
-/// Main application screen demonstrating [CircuitProvider.of].
+/// Main application screen demonstrating [CircuitProvider.of] and [CircuitBuilder].
 final class const HomeScreen({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 2. Retrieve the active circuit from BuildContext
     final circuit = CircuitProvider.of(context);
     final config = circuit.get<AppConfig>();
-    final db = circuit.get<AppDatabase>();
+    final pingDatabase = circuit.get<PingDatabaseAction>();
 
     return Container(
       color: const Color(0xFF1E1E2E),
-      alignment: Alignment.center,
+      alignment: .center,
       child: Directionality(
-        textDirection: TextDirection.ltr,
+        textDirection: .ltr,
         child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: const .all(24),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisAlignment: .center,
             children: [
               Text(
                 config.appName,
                 style: const TextStyle(
                   color: Color(0xFF89B4FA),
                   fontSize: 24,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: .bold,
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                'Version: ${config.version}',
+                'Environment: ${config.environment}',
                 style: const TextStyle(color: Color(0xFFA6ADC8), fontSize: 14),
               ),
               const SizedBox(height: 24),
+              CircuitBuilder<AppDatabase>(
+                builder: (_, db) => Text(
+                  'Active Database: ${db.connectionString}',
+                  style: const TextStyle(
+                    color: Color(0xFFA6E3A1),
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               Text(
-                'Active Database: ${db.connectionString}',
-                style: const TextStyle(color: Color(0xFFA6E3A1), fontSize: 16),
+                pingDatabase(),
+                style: const TextStyle(color: Color(0xFF94E2D5), fontSize: 14),
               ),
             ],
           ),

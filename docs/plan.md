@@ -4,6 +4,8 @@
 
 ## Done this release
 
+- Complete `packages/circuitry_flutter` audit fixes and refactoring: `InheritedModel<Object>` `_CircuitScope` with `taggedStates` same-tag shadowing and memoized merges, single `StatefulWidget` hop, `_lastWires` snapshot, guarded `CircuitBuilding` listener microtask + documented `listener` context and `Wire` recipe isolation, `FlutterError.reportError` disposal reporting, distinct `of()` error messages, release-tree-shaken `CircuitErrorView`, modernized `CircuitBuilder.tagged` and example app, and 75 regression tests.
+
 - Complete `packages/circuitry` audit fixes and refactoring: read-only `CircuitGraphView` with iterative DFS, lazy `reverseDependencies`, and `maxLevel == -1` for empty graphs; collect-all async waves (`eagerError: false`) throwing `AsyncInitializationException` and formatted `DisposalException`; snapshot `CircuitIntrospection`, fixed `WireDescriptor` equality, collision-free `toMermaid()`, deduplicated builders with narrowed `.to<T>`, single untagged storage with `_nullSentinel`, re-entrant dispose guard, and hardened `CircuitRegistry` (`CircuitStatus`, `isEnabled`, `forceResolveWire` guards).
 
 - Deprecate `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` in favor of `CircuitRegistry.instance.registerVmServiceExtensions()` / `unregisterVmServiceExtensions()`, fixing the `dev_dependencies` import trap and documenting pure-Dart `assert` and Flutter `kDebugMode` guards across READMEs, `website/`, and `docs/`.

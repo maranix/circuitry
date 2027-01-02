@@ -13,6 +13,8 @@ typedef CircuitDependencyWidgetBuilder<T> = Widget Function(
 ///
 /// [CircuitBuilder] localizes dependency consumption to leaf widgets, avoiding full-screen
 /// rebuilds and removing boilerplate calls to `CircuitProvider.of(context).get<T>()`.
+/// Lookups subscribe via `InheritedModel` to only the requested scope aspect (`circuitTag`
+/// or the nearest untagged circuit), isolating rebuilds per tag.
 ///
 /// [CircuitBuilder] reads from an already-compiled [Circuit]. Mount it beneath a
 /// [CircuitProvider] in the ready state (`CircuitReady`) or a [CircuitProvider.value].
@@ -55,7 +57,7 @@ final class const CircuitBuilder<T>({
   required final CircuitDependencyWidgetBuilder<T> builder,
 }) extends StatelessWidget {
   /// Creates a [CircuitBuilder] that retrieves a tagged dependency of type [T] identified by [tag].
-  const CircuitBuilder.tagged({
+  const new tagged({
     Key? key,
     required Enum tag,
     Enum? circuitTag,

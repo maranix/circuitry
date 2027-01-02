@@ -56,9 +56,10 @@ circuitry/
 │       ├── lib/
 │       │   ├── circuitry_flutter.dart # Library entry point and pure Dart re-export
 │       │   └── src/               # Flutter bridge implementation
-│       ├── circuit_builder.dart  # CircuitBuilder widget for localized leaf reads
-│       ├── circuit_provider.dart # CircuitProvider widget declarations and internal _CircuitScope
-│       └── circuit_state.dart    # CircuitState sealed hierarchy
+│       │       ├── circuit_builder.dart    # CircuitBuilder widget for localized leaf reads
+│       │       ├── circuit_error_view.dart # Pure-widgets debug-only CircuitErrorView
+│       │       ├── circuit_provider.dart   # CircuitProvider widget declarations and internal _CircuitScope
+│       │       └── circuit_state.dart      # CircuitState sealed hierarchy
 │       └── test/                  # Widget & lifecycle tests
 ├── docs/
 │   ├── decisions.md               # Architectural decision records
@@ -111,7 +112,7 @@ flowchart TD
   subgraph Flutter["5. Flutter Bridge (circuitry_flutter)"]
     CP["CircuitProvider(wires: [...])"]
     CS["CircuitState Pattern Matching<br/>Building | Ready | Failure"]
-    IS["InheritedWidget Context Scope"]
+    IS["InheritedModel Context Scope"]
     EP["Epoch Counter (Race Prevention)"]
     UM["Automatic Unmount Cleanup"]
   end
@@ -134,52 +135,48 @@ flowchart TD
 ### 2. Flutter Framework Bridge
 - `packages/circuitry_flutter` imports `circuitry` and `package:flutter/widgets.dart` / `package:flutter/foundation.dart`.
 - Re-exports `package:circuitry/circuitry.dart` so Flutter consumers need only depend on `circuitry_flutter`.
-- Encapsulates `InheritedWidget` scoping within `_CircuitScope`, preventing `BuildContext` extension pollution.
-- Implements `didUpdateWidget` epoch generation tracking to safely cancel and tear down superseded in-flight compilations when wire inputs change.
-- Exposes an optional `listener: (context, state)` callback on `CircuitProvider` to execute one-off side effects (snackbars, navigation, telemetry) on state transitions without violating Flutter layout invariants. Callbacks are dispatched outside the widget build phase, so they may safely mutate UI state.
-- Forwards fully-qualified provider tags (e.g. `AppScope.global`) to `Circuit.build(debugTag: ...)` and keeps the ambient `CircuitRegistry` label synchronized when `tag` changes without recompiling wires.
-- Provides `CircuitBuilder<T>` (and `CircuitBuilder<T>.tagged`) to localize dependency extraction to leaf widgets without full-screen rebuilds or `CircuitProvider.of` boilerplate.
-- Propagates tagged ancestor circuits via ambient immutable map merging in `_CircuitScope`, enabling descendants across nested scopes to access tagged ancestor circuits in **O(1)** without tree walking.
+- `sealed class const CircuitProvider._({super.key}) extends StatefulWidget` compiles directly inside `_CircuitWireProviderState` (single `StatefulWidget` hop; no `_CircuitWireStateful` intermediary). `_CircuitValueProviderState` holds a `_TaggedStatesCache` and caches `CircuitReady(widget.value)` so unchanged parent rebuilds allocate zero maps and preserve `state` equality.
+- Encapsulates `InheritedModel<Object>` scoping within `_CircuitScope`, preventing `BuildContext` extension pollution and isolating rebuilds per tag (or private `_untaggedAspect`).
+- Snapshots `_lastWires = List.unmodifiable(widget.wires)` in `initState` and on updates to detect in-place mutation of caller-owned lists, omitting redundant `setState` in `didUpdateWidget` (Flutter rebuilds immediately afterward).
+- Implements `didUpdateWidget` epoch generation tracking to cancel and dispose superseded in-flight compilations when wire inputs change, routing all async disposal errors (`didUpdateWidget`, stale completions, and `dispose()`) to `FlutterError.reportError` via `_disposeCircuitSafely`.
+- Exposes an optional `listener: (context, state)` callback on `CircuitProvider` for one-off side effects outside the build phase. `didUpdateWidget` only schedules a `CircuitBuilding` microtask when not already building, guarded by `mounted && scheduledEpoch == _compilationEpoch`. Because `listener`'s `BuildContext` sits **above** `_CircuitScope`, listeners pattern-match `CircuitReady(:final circuit)` from `state` rather than calling `CircuitProvider.of(context)`.
+- Forwards fully-qualified provider tags (e.g. `AppScope.global`) to `Circuit.build(debugTag: ...)` and keeps the ambient `CircuitRegistry` label synchronized via `_debugTag` when `tag` changes while a circuit exists. (`CircuitProvider.value` does not re-register or re-label `value` in `CircuitRegistry`.)
+- Provides `CircuitBuilder<T>` (and `const new tagged(...)`) to localize dependency extraction to leaf widgets with per-tag rebuild isolation via `InheritedModel`.
+- Exports pure-widgets `CircuitErrorView` (`circuit_error_view.dart`, zero Material dependency). `build()` gates `_DebugCircuitErrorView` behind `if (!kDebugMode)` returning `const _ReleaseCircuitErrorFallback()`, so profile/release builds tree-shake all dependency names, wire keys, cycle paths, and stack traces.
+- Propagates tagged ancestor states via memoized immutable map merging in `_CircuitScope`, enabling O(1) lookups across nested scopes without tree walking.
 
 ### 3. Nested Scopes & O(1) Ambient Registry Map Merging
 When `CircuitProvider` widgets are nested (e.g., global app provider -> feature provider), descendants often need access to both their local feature container and ancestor containers:
 - `CircuitProvider(tag: AppScope.global, ...)` and `CircuitProvider.value(tag: AppScope.feature, ...)` accept an optional `Enum? tag`.
-- Each `_CircuitScope` maintains an immutable `Map<Enum, Circuit> taggedCircuits` map, wrapping merged registries in `Map.unmodifiable`. When `tag` is omitted, parent maps are reused directly without allocations:
-  ```dart
-  final effectiveTaggedCircuits = parentScope?.taggedCircuits ?? const {};
-  taggedCircuits: tag != null
-      ? Map.unmodifiable(<Enum, Circuit>{
-          ...effectiveTaggedCircuits,
-          tag!: circuit,
-        })
-      : effectiveTaggedCircuits,
-  ```
-- Descendants access containers with true O(1) performance:
-  - `CircuitProvider.of(context)`: returns nearest `Circuit` in **O(1)**.
-  - `CircuitProvider.of(context, tag: AppScope.global)`: retrieves `scope.taggedCircuits[tag]` in **O(1)**.
-- If two nested providers share the same tag, the nearer ancestor lexically shadows the outer ancestor.
+- Each `_CircuitScope` extends `InheritedModel<Object>` and stores `Map<Enum, CircuitState> taggedStates` as the single source of truth (no separate `taggedCircuits` map).
+- `_TaggedStatesCache` memoizes merged maps, returning `parent` directly when `tag == null`, reusing `_lastResult` when `identical(parent, _lastParent) && tag == _lastTag && state == _lastState`, and otherwise caching `Map<Enum, CircuitState>.unmodifiable({...parent, tag: state})`.
+- `updateShouldNotify` checks `state != oldWidget.state || (!identical(taggedStates, oldWidget.taggedStates) && !mapEquals(taggedStates, oldWidget.taggedStates))`, while `updateShouldNotifyDependent` checks only requested aspects (`_untaggedAspect` compares `state`; `Enum` aspects compare `taggedStates[aspect]`), preventing unrelated tag changes from rebuilding unaffected consumers.
+- Descendants access containers in **O(1)** via `InheritedModel.inheritFrom<_CircuitScope>(context, aspect: tag ?? _untaggedAspect)`:
+  - `CircuitProvider.maybeOf(context)`: unwraps `CircuitReady(:final circuit)` from `scope.state`, else `null`.
+  - `CircuitProvider.maybeOf(context, tag: AppScope.global)`: unwraps `CircuitReady(:final circuit)` from `scope.taggedStates[tag]`, else `null`.
+  - `CircuitProvider.of(context, tag: ...)`: throws distinct `StateError` messages for absent vs `CircuitBuilding` vs `CircuitFailure` (both untagged and tagged), omitting `$error` outside `kDebugMode`.
+- If two nested providers share the same tag, the nearer ancestor lexically shadows the outer ancestor in all states — including `CircuitBuilding` and `CircuitFailure` — because `taggedStates` stores `CircuitState` rather than only ready `Circuit` instances, while unrelated ancestor tags remain accessible in O(1).
 - Sibling subtrees maintain isolated registries without leaking into each other.
-- When an inner `CircuitProvider` is in `CircuitBuilding` or `CircuitFailure`, it mounts `_CircuitScope(circuit: null, taggedCircuits: parentScope.taggedCircuits)` to properly intercept untagged lookups (returning `null` in `maybeOf` and throwing `StateError` in `of` rather than leaking the outer ancestor circuit) while continuing to provide access to ready ancestor tagged circuits in O(1).
 
 ```mermaid
 flowchart TD
   subgraph Root["1. Global CircuitProvider (tag: AppScope.global)"]
-    GCS["_CircuitScope<br/>circuit: GlobalCircuit<br/>tag: AppScope.global<br/>taggedCircuits: {global: GlobalCircuit}"]
+    GCS["_CircuitScope (InheritedModel)<br/>state: Ready(GlobalCircuit)<br/>taggedStates: {global: Ready(GlobalCircuit)}"]
   end
 
   subgraph Nested["2. Feature CircuitProvider (tag: AppScope.feature)"]
-    BCS["_CircuitScope<br/>circuit: FeatureCircuit<br/>tag: AppScope.feature<br/>taggedCircuits: {global: GlobalCircuit, feature: FeatureCircuit}"]
+    BCS["_CircuitScope (InheritedModel)<br/>state: Ready(FeatureCircuit)<br/>taggedStates: {global: Ready(GlobalCircuit), feature: Ready(FeatureCircuit)}"]
   end
 
   subgraph Descendant["3. Feature Descendant Widget"]
     BF["FeatureScreen"]
   end
 
-  Root -->|"build reads parentScope O(1)<br/>merges {global: GlobalCircuit}"| Nested
-  Nested -->|"InheritedWidget propagation"| Descendant
+  Root -->|"build reads parentScope O(1)<br/>memoized merge"| Nested
+  Nested -->|"InheritedModel propagation"| Descendant
 
-  BF -->|"CircuitProvider.of(context)<br/>scope.circuit -> O(1)"| BCS
-  BF -->|"CircuitProvider.of(context, tag: .global)<br/>scope.taggedCircuits[tag] -> O(1)"| GCS
+  BF -->|"CircuitProvider.of(context)<br/>aspect: _untaggedAspect -> O(1)"| BCS
+  BF -->|"CircuitProvider.of(context, tag: .global)<br/>aspect: .global -> O(1)"| GCS
 ```
 
 ### 4. Record Tuple Keys (`WireKey = (Type, Enum?)`) & Hot-Path Type-Indexed Retrieval

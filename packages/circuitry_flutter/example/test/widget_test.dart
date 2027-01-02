@@ -1,3 +1,4 @@
+import 'package:circuitry_flutter/circuitry_flutter.dart';
 import 'package:circuitry_flutter_example/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,14 +13,15 @@ void main() {
 
     // Advance fake timer by 350ms to complete async connection
     await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
 
     // Verifies HomeScreen elements
     expect(find.text('Circuitry Flutter Example'), findsOneWidget);
-    expect(find.text('Version: 0.5.2'), findsOneWidget);
+    expect(find.text('Environment: production'), findsOneWidget);
+    expect(find.byType(CircuitBuilder<AppDatabase>), findsOneWidget);
     expect(
       find.text('Active Database: db://production.cluster'),
       findsOneWidget,
     );
+    expect(find.text('Ping OK: db://production.cluster'), findsOneWidget);
   });
 }

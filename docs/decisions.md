@@ -1,5 +1,12 @@
 # Decisions
 
+## 2027-01-02: InheritedModel _CircuitScope with taggedStates and Release-Tree-Shaken CircuitErrorView
+
+- **Status:** agreed
+- **Choice:** Switch `_CircuitScope` to `InheritedModel<Object>` carrying `Map<Enum, CircuitState> taggedStates` as the single source of truth (memoized via `_TaggedStatesCache`, aspect-checked in `updateShouldNotifyDependent`), collapse `_CircuitWireProvider` + `_CircuitWireStateful` into a single `StatefulWidget` hop, report async disposal failures via `FlutterError.reportError`, and gate `CircuitErrorView`'s structured diagnostics strictly behind `if (!kDebugMode)` returning `const _ReleaseCircuitErrorFallback()`.
+- **Reason:** Eliminates cross-tag rebuild fan-out and the extra stateful wrapper widget, fixes same-tag shadowing during `CircuitBuilding`/`CircuitFailure` without a parallel `taggedCircuits` map, prevents silent disposal errors, and guarantees profile/release binaries tree-shake dependency names, wire keys, cycle paths, and stack traces with zero Material dependency.
+- **Alternative:** Keeping `InheritedWidget` with `Map<Enum, Circuit> taggedCircuits` (rebuilds unaffected consumers and leaks outer same-tag circuits while building/failing), swallowing disposal errors with `.ignore()`, or rendering exception text unconditionally in release builds.
+
 ## 2027-01-02: Collect-All AsyncWave Resolution with AsyncInitializationException
 
 - **Status:** agreed
@@ -72,10 +79,7 @@
 
 ## 2026-11-16: Taggable CircuitProvider with O(1) Ambient Registry Map Merging (Issue #1)
 
-- **Status:** agreed
-- **Choice:** Propagate `Map<Enum, Circuit> taggedCircuits` in `_CircuitScope` via shallow map merging, accessed with `CircuitProvider.of(context, tag: ...)`.
-- **Reason:** Provides true O(1) ancestor container access in nested hierarchies without widget tree traversal.
-- **Alternative:** Tree-walking (`visitAncestorElements`) or merging graphs inside core pure Dart engine.
+- **Status:** superseded (by 2027-01-02 InheritedModel _CircuitScope with taggedStates and Release-Tree-Shaken CircuitErrorView)
 
 ## 2026-11-16: Compute-Optimized CI Workflows
 
