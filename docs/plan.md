@@ -2,6 +2,13 @@
 
 ## Next
 
+- Audit fixes & refactoring on `packages/circuitry` (PR against `dev`):
+  - Export read-only `CircuitGraphView`, make `CircuitGraph` immutable after `compile()`, guard `computeTopologicalLevels()` against cycles, make graph traversals iterative, and return `maxLevel = -1` for empty graphs.
+  - Switch `_resolveAsyncWaves` to `eagerError: false` so siblings settle before rollback, reporting all failures via a single `AsyncInitializationException` (supersedes 2026-11-17 fail-fast decision); add full error/stack-trace formatting to `DisposalException.toString()`.
+  - Fix `WireDescriptor` equality/hashCode to include `dependencies`, make `CircuitIntrospection` a true snapshot of `isInitialized`, fix `toMermaid()` single-pass performance and collision-free IDs/escaping, and deduplicate identical dependency keys inside builders.
+  - Harden `CircuitRegistry` (`_CircuitEntry`, lifecycle `status`, reject `forceResolveWire` before `ready`, ambiguous key check, registration error handling, `isEnabled` with `@Deprecated` `areExtensionsRegistered`).
+  - Deduplicate `wire.dart` internals, narrow `.to<T>` (updating `circuitry_flutter` test call sites), tighten untagged storage in `Circuit`, guard re-entrant dispose and trim/freeze runtime cycles, remove dead code/fix docs and benchmarks, and add regression tests.
+
 ## Done this release
 
 - Deprecate `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` in favor of `CircuitRegistry.instance.registerVmServiceExtensions()` / `unregisterVmServiceExtensions()`, fixing the `dev_dependencies` import trap and documenting pure-Dart `assert` and Flutter `kDebugMode` guards across READMEs, `website/`, and `docs/`.
