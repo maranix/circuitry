@@ -1,5 +1,4 @@
 import 'package:circuitry_devtools_extension/src/controllers/circuitry_devtools_controller.dart';
-import 'package:circuitry_devtools_extension/src/models/circuit_status.dart';
 import 'package:circuitry_devtools_extension/src/models/circuit_summary.dart';
 import 'package:devtools_app_shared/ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,7 +26,7 @@ class const CircuitNavigator({
         ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: .stretch,
         children: [
           if (controller.isLoadingCircuits)
             const LinearProgressIndicator(minHeight: 2)
@@ -37,10 +36,10 @@ class const CircuitNavigator({
             child: controller.circuits.isEmpty
                 ? Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(defaultSpacing),
+                      padding: const .all(defaultSpacing),
                       child: Text(
-                        'No circuits detected.\nEnsure debug assertions are enabled.',
-                        textAlign: TextAlign.center,
+                        'No circuits detected.\nEnsure debug assertions are enabled and call CircuitRegistry.instance.registerVmServiceExtensions().',
+                        textAlign: .center,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -48,7 +47,7 @@ class const CircuitNavigator({
                     ),
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.all(densePadding),
+                    padding: const .all(densePadding),
                     itemCount: controller.circuits.length,
                     separatorBuilder: (_, _) =>
                         const SizedBox(height: denseSpacing),
@@ -57,6 +56,7 @@ class const CircuitNavigator({
                       final isSelected =
                           circuit.id == controller.selectedCircuitId;
                       return _CircuitCard(
+                        key: ValueKey(circuit.id),
                         circuit: circuit,
                         isSelected: isSelected,
                         onTap: () => controller.selectCircuit(circuit.id),
@@ -71,6 +71,7 @@ class const CircuitNavigator({
 }
 
 class const _CircuitCard({
+  super.key,
   required final CircuitSummary circuit,
   required final bool isSelected,
   required final VoidCallback onTap,
@@ -79,111 +80,115 @@ class const _CircuitCard({
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == .dark;
 
-    final (statusColor, statusBg) = switch (circuit.status) {
-      CircuitLifecycleStatus.building => (
-        Colors.amber.shade800,
-        Colors.amber.shade50,
-      ),
-      CircuitLifecycleStatus.ready => (
-        Colors.green.shade700,
-        Colors.green.shade50,
-      ),
-      CircuitLifecycleStatus.failed => (
-        Colors.red.shade700,
-        Colors.red.shade50,
-      ),
-      CircuitLifecycleStatus.disposed => (
-        Colors.grey.shade700,
-        Colors.grey.shade100,
-      ),
+    final statusColor = switch (circuit.status) {
+      .building => isDark ? Colors.amber.shade300 : Colors.amber.shade800,
+      .ready => isDark ? Colors.green.shade300 : Colors.green.shade700,
+      .failed => isDark ? Colors.red.shade300 : Colors.red.shade700,
+      .disposed => isDark ? Colors.grey.shade400 : Colors.grey.shade700,
     };
+    final statusBg = statusColor.withValues(alpha: isDark ? 0.2 : 0.12);
+    final displayName = circuit.debugTag != null && circuit.debugTag!.isNotEmpty
+        ? circuit.debugTag!
+        : circuit.id;
+    final semanticLabel =
+        '$displayName, ${circuit.status.label}, '
+        '${circuit.wireCount} wires, '
+        '${circuit.initializedWireCount} resolved, '
+        '${circuit.uninitializedWireCount} uninitialized';
 
-    return InkWell(
-      onTap: onTap,
-      splashFactory: InkRipple.splashFactory,
-      borderRadius: const .all(.circular(8.0)),
-      child: Container(
-        padding: const .all(10.0),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? colorScheme.primaryContainer.withValues(alpha: 0.3)
-              : colorScheme.surface,
-          borderRadius: const .all(.circular(8.0)),
-          border: Border.all(
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        splashFactory: InkRipple.splashFactory,
+        borderRadius: const .all(.circular(8.0)),
+        child: Container(
+          padding: const .all(10.0),
+          decoration: BoxDecoration(
             color: isSelected
-                ? colorScheme.primary
-                : colorScheme.outlineVariant.withValues(alpha: 0.5),
-            width: isSelected ? 1.5 : 1.0,
+                ? colorScheme.primaryContainer.withValues(alpha: 0.3)
+                : colorScheme.surface,
+            borderRadius: const .all(.circular(8.0)),
+            border: Border.all(
+              color: isSelected
+                  ? colorScheme.primary
+                  : colorScheme.outlineVariant.withValues(alpha: 0.5),
+              width: isSelected ? 1.5 : 1.0,
+            ),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    circuit.debugTag != null && circuit.debugTag!.isNotEmpty
-                        ? circuit.debugTag!
-                        : circuit.id,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Container(
-                  padding: const .symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: statusBg,
-                    borderRadius: const .all(.circular(4.0)),
-                    border: Border.all(
-                      color: statusColor.withValues(alpha: 0.5),
+          child: Column(
+            crossAxisAlignment: .start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      displayName,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: .w600,
+                      ),
+                      maxLines: 1,
+                      overflow: .ellipsis,
                     ),
                   ),
-                  child: Text(
-                    circuit.status.label,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: statusColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 10,
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const .symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: statusBg,
+                      borderRadius: const .all(.circular(4.0)),
+                      border: Border.all(
+                        color: statusColor.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Text(
+                      circuit.status.label,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: statusColor,
+                        fontWeight: .bold,
+                        fontSize: 10,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            if (circuit.debugTag != null && circuit.debugTag!.isNotEmpty)
-              Text(
-                circuit.id,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 10,
-                ),
+                ],
               ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                _counterBadge('Wires', '${circuit.wireCount}', theme),
-                _counterBadge(
-                  'Resolved',
-                  '${circuit.initializedWireCount}',
-                  theme,
-                  Colors.green.shade700,
-                ),
-                _counterBadge(
-                  'Uninit',
-                  '${circuit.uninitializedWireCount}',
-                  theme,
-                  Colors.orange.shade800,
+              if (circuit.debugTag != null && circuit.debugTag!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  circuit.id,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontSize: 10,
+                  ),
                 ),
               ],
-            ),
-          ],
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  _counterBadge('Wires', '${circuit.wireCount}', theme),
+                  _counterBadge(
+                    'Resolved',
+                    '${circuit.initializedWireCount}',
+                    theme,
+                    isDark ? Colors.green.shade300 : Colors.green.shade700,
+                  ),
+                  _counterBadge(
+                    'Uninit',
+                    '${circuit.uninitializedWireCount}',
+                    theme,
+                    isDark ? Colors.orange.shade300 : Colors.orange.shade800,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -200,7 +205,7 @@ class const _CircuitCard({
       style: theme.textTheme.labelSmall?.copyWith(
         fontSize: 10,
         color: color ?? theme.colorScheme.onSurfaceVariant,
-        fontWeight: color != null ? FontWeight.w600 : FontWeight.normal,
+        fontWeight: color != null ? .w600 : .normal,
       ),
     );
   }

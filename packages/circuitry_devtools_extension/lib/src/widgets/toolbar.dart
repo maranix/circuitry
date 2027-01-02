@@ -2,9 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:circuitry_devtools_extension/src/controllers/circuitry_devtools_controller.dart';
-import 'package:circuitry_devtools_extension/src/models/circuit_graph_data.dart';
 import 'package:devtools_app_shared/ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,6 +17,8 @@ class const DevToolsToolbar({
 
 class _DevToolsToolbarState extends State<DevToolsToolbar> {
   late final TextEditingController _searchController;
+  late final FocusNode _searchFocusNode;
+  bool _hasSearchText = false;
   Timer? _debounceTimer;
 
   @override
@@ -27,17 +27,29 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
     _searchController = TextEditingController(
       text: widget.controller.searchQuery,
     );
+    _hasSearchText = _searchController.text.isNotEmpty;
+    _searchController.addListener(_onSearchControllerChanged);
+    _searchFocusNode = FocusNode();
+  }
+
+  void _onSearchControllerChanged() {
+    final hasText = _searchController.text.isNotEmpty;
+    if (hasText != _hasSearchText) {
+      setState(() => _hasSearchText = hasText);
+    }
   }
 
   void _onSearchChanged(String query) {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 150), () {
+      _debounceTimer = null;
       widget.controller.setSearchQuery(query);
     });
   }
 
   void _clearSearch() {
     _debounceTimer?.cancel();
+    _debounceTimer = null;
     _searchController.clear();
     widget.controller.setSearchQuery('');
   }
@@ -45,15 +57,24 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
   @override
   void didUpdateWidget(covariant DevToolsToolbar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.controller.searchQuery != _searchController.text) {
-      _searchController.text = widget.controller.searchQuery;
+    // Avoid overwriting user input or racing with a pending debounce while focused.
+    if (!_searchFocusNode.hasFocus &&
+        _debounceTimer == null &&
+        widget.controller.searchQuery != _searchController.text) {
+      final query = widget.controller.searchQuery;
+      _searchController.value = TextEditingValue(
+        text: query,
+        selection: .collapsed(offset: query.length),
+      );
     }
   }
 
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    _searchController.removeListener(_onSearchControllerChanged);
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -64,7 +85,7 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
     final controller = widget.controller;
 
     return Container(
-      padding: const EdgeInsets.symmetric(
+      padding: const .symmetric(
         horizontal: defaultSpacing,
         vertical: densePadding,
       ),
@@ -77,9 +98,9 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
         ),
       ),
       child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+        scrollDirection: .horizontal,
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: .min,
           children: [
             // View Switcher (DAG Canvas vs Waterfall)
             SegmentedButton<bool>(
@@ -99,24 +120,28 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
               onSelectionChanged: (set) =>
                   controller.setWaterfallView(set.first),
               style: const ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: .compact,
+                tapTargetSize: .shrinkWrap,
               ),
             ),
             const SizedBox(width: defaultSpacing),
 
             // Search Field
-            SizedBox(
-              width: 260,
-              height: 28,
+            ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: 260,
+                maxWidth: 260,
+                minHeight: 28,
+              ),
               child: TextField(
                 controller: _searchController,
+                focusNode: _searchFocusNode,
                 onChanged: _onSearchChanged,
                 style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
-                textAlignVertical: TextAlignVertical.center,
+                textAlignVertical: .center,
                 decoration: InputDecoration(
                   isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
+                  contentPadding: const .symmetric(
                     horizontal: denseSpacing,
                     vertical: 4,
                   ),
@@ -126,16 +151,20 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
                     fontSize: 11,
                   ),
                   prefixIcon: const Icon(Icons.search, size: 16),
-                  suffixIcon: _searchController.text.isNotEmpty
+                  suffixIcon: _hasSearchText
                       ? IconButton(
                           icon: const Icon(Icons.clear, size: 14),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
+                          tooltip: 'Clear search',
+                          padding: .zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
                           onPressed: _clearSearch,
                         )
                       : null,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(4.0),
+                    borderRadius: .circular(4.0),
                     borderSide: BorderSide(color: colorScheme.outlineVariant),
                   ),
                 ),
@@ -182,8 +211,8 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
               tooltip: 'Export Graph',
               icon: const Icon(Icons.file_download_outlined, size: 20),
               onSelected: (action) => _handleExportAction(context, action),
-              itemBuilder: (context) => [
-                const PopupMenuItem(
+              itemBuilder: (context) => const [
+                PopupMenuItem(
                   value: 'mermaid',
                   child: Row(
                     children: [
@@ -193,7 +222,7 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
                     ],
                   ),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'json',
                   child: Row(
                     children: [
@@ -203,7 +232,7 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
                     ],
                   ),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'svg',
                   child: Row(
                     children: [
@@ -221,43 +250,43 @@ class _DevToolsToolbarState extends State<DevToolsToolbar> {
     );
   }
 
-  void _handleExportAction(BuildContext context, String action) async {
+  Future<void> _handleExportAction(BuildContext context, String action) async {
     final graph = widget.controller.graphData;
     if (graph == null) return;
 
-    final json = graph.toJson();
     final (content, message) = switch (action) {
-      'mermaid' => (
-        await compute(_exportMermaidIsolate, json),
-        'Mermaid diagram copied to clipboard.',
-      ),
+      'mermaid' => (graph.toMermaid(), 'Mermaid diagram copied to clipboard.'),
       'json' => (
-        await compute(_exportJsonIsolate, json),
+        const JsonEncoder.withIndent('  ').convert(graph.toJson()),
         'JSON schema copied to clipboard.',
       ),
-      'svg' => (
-        await compute(_exportSvgIsolate, json),
-        'SVG markup copied to clipboard.',
-      ),
+      'svg' => (graph.toSvg(), 'SVG markup copied to clipboard.'),
       _ => (null, null),
     };
 
     if (content == null || !context.mounted) return;
 
-    await Clipboard.setData(ClipboardData(text: content));
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+    final messenger = ScaffoldMessenger.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    try {
+      await Clipboard.setData(ClipboardData(text: content));
+      if (!context.mounted) return;
+      messenger.showSnackBar(
         SnackBar(content: Text(message!), duration: const Duration(seconds: 2)),
+      );
+    } catch (error) {
+      // Clipboard writes can fail in sandboxed DevTools iframes without permission.
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          backgroundColor: colorScheme.errorContainer,
+          content: Text(
+            'Failed to copy to clipboard: $error',
+            style: TextStyle(color: colorScheme.onErrorContainer),
+          ),
+          duration: const Duration(seconds: 3),
+        ),
       );
     }
   }
 }
-
-String _exportMermaidIsolate(Map<String, Object?> json) =>
-    CircuitGraphData.fromJson(json).toMermaid();
-
-String _exportJsonIsolate(Map<String, Object?> json) =>
-    const JsonEncoder.withIndent('  ').convert(json);
-
-String _exportSvgIsolate(Map<String, Object?> json) =>
-    CircuitGraphData.fromJson(json).toSvg();
