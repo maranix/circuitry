@@ -1,5 +1,11 @@
+import 'dart:io';
+
+// PluginRegistry's abstract interface references analyzer/analysis_server_plugin
+// src/ types, so PluginRegistryImpl is the smallest way to exercise register().
 import 'package:analysis_server_plugin/src/registry.dart';
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
+import 'package:analyzer/dart/analysis/features.dart';
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:circuitry_analyzer_plugin/circuitry_analyzer_plugin.dart';
 import 'package:test/test.dart';
@@ -28,15 +34,45 @@ void main() {
         ]),
       );
 
-      // Verify each rule diagnostic code has WARNING severity
+      // Verify every diagnostic code on every rule has WARNING severity
       for (final rule in registry.warningRules.values) {
-        final analysisRule = rule as AnalysisRule;
-        expect(
-          analysisRule.diagnosticCode.severity,
-          equals(DiagnosticSeverity.WARNING),
-          reason: 'Rule ${rule.name} must have WARNING severity',
-        );
+        expect(rule.diagnosticCodes, isNotEmpty);
+        for (final code in rule.diagnosticCodes) {
+          expect(
+            code.severity,
+            equals(DiagnosticSeverity.WARNING),
+            reason:
+                'Rule ${rule.name} (${code.lowerCaseUniqueName}) must have WARNING severity',
+          );
+        }
       }
+    });
+
+    test('does not export internal wire_analysis_utils from barrel', () {
+      final result = parseFile(
+        path: File('lib/circuitry_analyzer_plugin.dart').absolute.path,
+        featureSet: FeatureSet.latestLanguageVersion(),
+      );
+      final exports = result.unit.directives
+          .whereType<ExportDirective>()
+          .map((directive) => directive.uri.stringValue)
+          .nonNulls
+          .toList();
+
+      expect(
+        exports,
+        unorderedEquals([
+          'src/plugin.dart',
+          'src/rules/circuitry_avoid_async_in_wire_rule.dart',
+          'src/rules/circuitry_duplicate_wire_rule.dart',
+          'src/rules/circuitry_missing_wire_rule.dart',
+          'src/rules/circuitry_prefer_trigger_wire_rule.dart',
+        ]),
+      );
+      expect(
+        exports.any((uri) => uri.contains('wire_analysis_utils')),
+        isFalse,
+      );
     });
   });
 }

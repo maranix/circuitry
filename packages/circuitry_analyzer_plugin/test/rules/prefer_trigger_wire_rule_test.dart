@@ -39,6 +39,7 @@ void main() {
           messageContainsAll: [
             "type 'SendEmailAction' implements 'CircuitAction'",
           ],
+          correctionContains: "Use 'TriggerWire'",
         ),
       ],
     );
@@ -61,7 +62,9 @@ void main() {
           40,
           messageContainsAll: [
             "type 'SendEmailAction' implements 'CircuitAction'",
+            'synchronous-only',
           ],
+          correctionContains: 'AsyncWire',
         ),
       ],
     );
@@ -91,6 +94,19 @@ void main() {
 ''');
   }
 
+  Future<void> test_unrelated_circuit_action_no_diagnostic() async {
+    await assertNoDiagnostics(r'''
+import 'package:circuitry/circuitry.dart' as c;
+
+abstract interface class CircuitAction {}
+class FakeAction implements CircuitAction {}
+
+void main() {
+  final wire = c.Wire(() => FakeAction());
+}
+''');
+  }
+
   Future<void> test_action_registered_via_wire_builder() async {
     await assertDiagnostics(
       r'''
@@ -102,13 +118,13 @@ class SendEmailAction implements CircuitAction {
 }
 
 void main() {
-  final wire = Wire.takes<Client>().to((c) => SendEmailAction(c));
+  final wire = Wire.takes<Client>().to(SendEmailAction.new);
 }
 ''',
       [
         lint(
           170,
-          50,
+          44,
           messageContainsAll: [
             "type 'SendEmailAction' implements 'CircuitAction'",
           ],
@@ -137,7 +153,9 @@ void main() {
           61,
           messageContainsAll: [
             "type 'SendEmailAction' implements 'CircuitAction'",
+            'synchronous-only',
           ],
+          correctionContains: "TriggerWire.takes<Dep>().to(...)",
         ),
       ],
     );
@@ -154,7 +172,7 @@ class SendEmailAction implements CircuitAction {
 }
 
 void main() {
-  final wire = TriggerWire.takes<Client>().to((c) => SendEmailAction(c));
+  final wire = TriggerWire.takes<Client>().to(SendEmailAction.new);
 }
 ''');
   }
@@ -199,6 +217,29 @@ void main() {
         lint(
           155,
           55,
+          messageContainsAll: [
+            "type 'SendEmailAction' implements 'CircuitAction'",
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> test_prefixed_import_action_registered_with_wire() async {
+    await assertDiagnostics(
+      r'''
+import 'package:circuitry/circuitry.dart' as c;
+
+class SendEmailAction implements c.CircuitAction {}
+
+void main() {
+  final wire = c.Wire(() => SendEmailAction());
+}
+''',
+      [
+        lint(
+          131,
+          31,
           messageContainsAll: [
             "type 'SendEmailAction' implements 'CircuitAction'",
           ],
