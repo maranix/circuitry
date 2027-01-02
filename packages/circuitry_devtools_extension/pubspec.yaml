@@ -21,7 +21,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  circuitry: ^0.5.2
   devtools_extensions: ^0.6.0
   devtools_app_shared: ^0.6.0
   material_ui: ^1.14.0
