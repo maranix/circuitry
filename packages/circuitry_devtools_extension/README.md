@@ -76,8 +76,6 @@ To disable the extensions at runtime:
 CircuitRegistry.instance.unregisterVmServiceExtensions();
 ```
 
-> `registerCircuitryDevToolsExtension()` / `CircuitryDevTools.register()` (and their `unregister` counterparts) are `@Deprecated` thin wrappers around `CircuitRegistry.instance`, kept temporarily for dev-only entry points outside `lib/` (or if you depend on this package under `dependencies`).
-
 When you launch Dart or Flutter DevTools, the **Circuitry** tab appears automatically.
 
 ---
@@ -97,7 +95,7 @@ When you launch Dart or Flutter DevTools, the **Circuitry** tab appears automati
 The DevTools UI is decoupled from the VM Service transport behind the abstract `CircuitryServiceClient` interface:
 
 - `VmCircuitryServiceClient`: Communicates with live Dart VM Service extensions (`ext.circuitry.*`) in debug builds.
-- `MockCircuitryServiceClient`: Provides deterministic mock graph data enabling 100% test coverage with `flutter test` without a running Dart VM Service daemon.
+- `MockCircuitryServiceClient`: Provides deterministic mock graph data for offline unit and widget tests with `flutter test` without a running Dart VM Service daemon.
 
 ---
 

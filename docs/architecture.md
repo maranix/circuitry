@@ -25,7 +25,7 @@ circuitry/
 │   │   └── test/                  # Unit tests (DAG validation, waves, laziness, disposal, registry)
 │   ├── circuitry_analyzer_plugin/ # First-party Dart Analysis Server plugin
 │   │   ├── lib/
-│   │   │   ├── circuitry_analyzer_plugin.dart # Public export of rules and utilities
+│   │   │   ├── circuitry_analyzer_plugin.dart # Public export of plugin and rules
 │   │   │   ├── main.dart          # Plugin entry point (top-level plugin variable)
 │   │   │   └── src/
 │   │   │       ├── plugin.dart    # CircuitryPlugin extends Plugin
@@ -42,16 +42,15 @@ circuitry/
 │   │   │       ├── build/         # Compiled Flutter Web extension bundle
 │   │   │       └── config.yaml
 │   │   ├── lib/
-│   │   │   ├── circuitry_devtools_extension.dart # Public registration entry point
+│   │   │   ├── circuitry_devtools_extension.dart # Doc-only library entry point
 │   │   │   ├── main.dart          # DevToolsExtension web entry point
 │   │   │   └── src/
 │   │   │       ├── controllers/   # CircuitryDevToolsController state manager
 │   │   │       ├── models/        # CircuitSummary, WireNode, CircuitGraphData, CircuitLifecycleStatus
-│   │   │       ├── registration.dart # Explicit VM Service extension registration & deregistration
 │   │   │       ├── screens/       # CircuitryDevToolsScreen dashboard root
 │   │   │       ├── services/      # CircuitryServiceClient seam (VM & Mock clients)
 │   │   │       └── widgets/       # Navigator, DagCanvas, WireDetailDrawer, WaveWaterfallProfiler, Toolbar
-│   │   └── test/                  # Model, controller, widget, and registration test suite
+│   │   └── test/                  # Model, controller, VM client, and widget test suite
 │   └── circuitry_flutter/         # Flutter framework bridge
 │       ├── lib/
 │       │   ├── circuitry_flutter.dart # Library entry point and pure Dart re-export
@@ -226,41 +225,42 @@ flowchart TD
 - Calling `CircuitRegistry.instance.unregisterVmServiceExtensions()` sets `_enabled = false` to disable active extension responses (returning error responses) and silence live event streams. Because `dart:developer` has no `unregisterExtension` API, the handlers remain registered in the VM isolate while disabled (`clear()` behaves the same way for handler registrations).
 - All three handlers return an error response when disabled or in profile/release modes. `handleForceResolveWire` rejects disposed circuits, non-`ready` circuits (`status != .ready`), missing keys, and ambiguous formatted keys matching more than one `WireKey`.
 - Real-time container lifecycle events (`circuit_building`, `circuit_ready`, `circuit_failed`, `circuit_disposed`, `wire_resolved`) are streamed to the `'Circuitry'` extension stream via `developer.postEvent`. `onCircuitReady` and `onCircuitFailed` emit the entry's current `debugTag`.
-- Automatic extension registration has been decoupled from `packages/circuitry` and `packages/circuitry_flutter` so the core DI engine remains an ultra-lightweight (~28 KB) pure Dart package without embedding a 15 MB DevTools web bundle.
+- Automatic extension registration has been decoupled from `packages/circuitry` and `packages/circuitry_flutter` so the core DI engine remains an ultra-lightweight (~28 KB) pure Dart package without embedding the ~44 MB uncompressed DevTools web bundle.
 
 ### 10. DevTools Extension UI: Interactive DAG Visualizer & Wave Waterfall Profiler (Issue #5)
 - Published as an optional opt-in companion package `circuitry_devtools_extension` (added under `dev_dependencies`).
 - Contains the compiled Flutter Web extension bundle in `packages/circuitry_devtools_extension/extension/devtools/` and `config.yaml` so DevTools loads the extension tab seamlessly only when developers opt into it.
-- Apps enable VM Service extensions directly via `CircuitRegistry.instance.registerVmServiceExtensions()` from `package:circuitry/circuitry.dart` (re-exported by `circuitry_flutter`) to avoid importing a `dev_dependency` from `lib/`. The legacy `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` helpers remain in `packages/circuitry_devtools_extension` as `@Deprecated` thin wrappers around `CircuitRegistry.instance`.
+- Apps enable VM Service extensions directly via `CircuitRegistry.instance.registerVmServiceExtensions()` from `package:circuitry/circuitry.dart` (re-exported by `circuitry_flutter`), keeping `circuitry_devtools_extension` strictly as an unimported `dev_dependency` with zero runtime dependency on `circuitry`.
 - Implemented using `package:devtools_extensions` and `package:devtools_app_shared`.
 - Decouples UI rendering from the VM Service transport via the `CircuitryServiceClient` interface, with `VmCircuitryServiceClient` communicating over Dart VM Service protocol and `MockCircuitryServiceClient` providing offline testing and preview capabilities.
 - **Circuit Navigator:** Multi-scope sidebar listing detected containers with tag badges (`[tag: AppScope.global]`), lifecycle state badges (`Ready`, `Building`, `Failed`, `Disposed`), and wire initialization counters.
-- **Interactive DAG Canvas:** Arranges dependency nodes horizontally in distinct columns by topological wave level (Wave 0 roots to Wave $N$ consumers). Connects dependencies with smooth cubic Bézier splines via `CustomPainter`, illuminating upstream dependencies (blue) and downstream dependents (purple) upon node selection while dimming unrelated graph elements.
-- **Node Anatomy & Status Styling:** Differentiates resolved singletons (green checkmark), sleeping lazy wires (dashed border), in-flight async wires (amber spinner), action triggers (`TriggerWire`, teal play icon and action badge), and compilation failures (crimson error).
-- **Wire Detail Drawer & Live Actions:** Displays full wire metadata, wave level, interactive dependency links, and a "Force Initialize" action (with contextual action trigger labels) triggering `ext.circuitry.forceResolveWire` to instantiate sleeping lazy singletons or action triggers in real time.
-- **Startup Wave Waterfall Profiler:** Renders a Gantt timeline of parallel wave execution during `Circuit.build(wires)`, pinpointing startup latency bottlenecks, action trigger counts, and highlighting the critical path.
-- **Toolbar & Exporters:** Provides debounced (150ms) search filtering by type or tag, status filters (`Unresolved Only`, `Async Only`, `Actions Only`, `Critical Path`), view mode switching, and multi-format diagram export (Mermaid flowchart, JSON schema, and SVG markup).
+- **Interactive DAG Canvas:** Arranges dependency nodes horizontally in distinct columns by topological wave level (Wave 0 roots to Wave $N$ consumers). Connects dependencies with smooth cubic Bézier splines via `CustomPainter`, illuminating transitive upstream dependencies (blue) and downstream dependents (purple) upon node selection, highlighting exact critical-path edges even when no node is selected, and dimming unrelated or filtered-out graph elements.
+- **Node Anatomy & Status Styling:** Differentiates resolved singletons (green checkmark), sleeping lazy wires, in-flight async wires (amber spinner), action triggers (`TriggerWire`, teal play icon and action badge), and compilation failures (crimson error), with ellipsized fully-qualified enum tags and an empty-state view when `wires` is empty.
+- **Wire Detail Drawer & Live Actions:** Displays full wire metadata with Material icons (plus `errorMessage` when present), wave level, interactive dependency links, and a "Force Initialize" action (disabled for disposed circuits) triggering `ext.circuitry.forceResolveWire` to instantiate sleeping lazy singletons or action triggers in real time.
+- **Startup Wave Waterfall Profiler:** Renders a Gantt timeline of startup wave execution during `Circuit.build(wires)` (excluding uninitialized lazy and `TriggerWire` actions from startup latency), labels heuristic durations as `"Estimated Startup Latency"` when no measured `durationMs` exists, handles empty graphs (`0 ms` / `0 Waves`), and reports computed critical-path node counts regardless of the highlight toggle.
+- **Toolbar & Exporters:** Provides debounced (150ms) search filtering by type or tag with an immediate clear button, status filters (`Unresolved Only`, `Async Only`, `Actions Only`, `Critical Path`), view mode switching, and multi-format diagram export (aligned Mermaid flowchart with collision-free IDs and label escaping, JSON schema, and XML-escaped SVG markup) with clipboard error handling.
 - **High-Performance Rendering Architecture:**
-  - **Background Isolate Offloading:** Offloads incoming DAG JSON graph deserialization and diagram/SVG exporters to background workers/isolates via Flutter foundation `compute()`, ensuring the main UI thread never blocks during payload processing.
-  - **Pre-Computed Geometry & Zero-Allocation Splines:** Caches layout calculations in `_DagCanvasLayout`. Bézier spline paths are pre-constructed once per graph update; interactive pan and zoom gestures inside `InteractiveViewer` allocate zero `Path` or `Paint` objects per frame, sustaining 60/120 FPS.
-  - **Batched Canvas Draw Calls:** Unselected graph edges render in a single `canvas.drawPath` call using a combined path; wire selections batch dimmed edges into a single path, minimizing GPU state switches.
-  - **Fine-Grained Scoped Rebuilding & Paint Isolation:** Scopes controller updates to individual panes and wraps all split panes (`CircuitNavigator`, `DevToolsAreaPane`, `WireDetailDrawer`, and `DevToolsToolbar`) and `InteractiveViewer` in `RepaintBoundary` layers, eliminating full-scaffold redraws during canvas interaction or live typing.
+  - **Direct Web Parsing & Export:** Parses VM service JSON payloads and formats Mermaid/JSON/SVG exports directly on the web runtime (without no-op Flutter Web `compute()` wrappers or redundant JSON roundtrips).
+  - **Pre-Computed Geometry & Reused Paints:** Caches layout calculations and Bézier spline paths in `_DagCanvasLayout`, reuses `static final Paint` objects in `_DagEdgesPainter`, and disposes `_transformationController` on unmount.
+  - **Batched Canvas Draw Calls:** Unselected unfiltered graph edges without critical-path highlights render in a single `canvas.drawPath` call using a combined path; highlighted states batch dimmed/default edges into single paths.
+  - **Value-Gated Pane Rebuilding & Paint Isolation:** Uses a private `_SelectorBuilder<T>` around the single `CircuitryDevToolsController` alongside `RepaintBoundary` layers on split panes (`CircuitNavigator`, `DevToolsAreaPane`, `WireDetailDrawer`, `DevToolsToolbar`) and `InteractiveViewer`, avoiding unnecessary pane rebuilds while preserving a single state owner.
 - Compiled via `dart run devtools_extensions build_and_copy` into `packages/circuitry_devtools_extension/extension/devtools/build/`.
 
 ### 11. First-Party Dart Analysis Server Plugin (`circuitry_analyzer_plugin`)
-- Implemented as an official Dart Analysis Server plugin in `packages/circuitry_analyzer_plugin` using `package:analysis_server_plugin` and `package:analyzer`.
+- Implemented as an official Dart Analysis Server plugin in `packages/circuitry_analyzer_plugin` using `package:analysis_server_plugin` and `package:analyzer`. Internal AST helpers live under `lib/src/utils/` and are not exported from `lib/circuitry_analyzer_plugin.dart`.
 - Executes inside the Dart SDK Analysis Server's isolated plugin isolate, seamlessly surfacing diagnostics in IDEs (VS Code, Android Studio, IntelliJ) and during command-line analysis (`dart analyze`, `flutter analyze`) without third-party daemon processes or runner wrappers.
 - Enabled in user projects via the top-level `plugins` section in `analysis_options.yaml`:
   ```yaml
   plugins:
     circuitry_analyzer_plugin: ^0.1.0
   ```
+- **Package-Origin & Resolved Key Matching:** All rules verify declaring package URI (`package:circuitry/` or `package:circuitry_flutter/`), support prefixed imports (e.g., `as c`), read resolved `typeArgumentTypes` in `.takes()`/`.takesTagged()`, match tags via canonical `WireTag` identity (dot-shorthands, aliases, `const` enum refs, opaque dynamic tags), and ignore `InvalidType`/`DynamicType` to prevent false positives.
 - **Default Warning Rules:** All rules are registered via `registry.registerWarningRule(...)`, giving them warning-level severity and enabling them by default without requiring `diagnostics:` YAML entries.
 - **Rule Set:**
-  1. `circuitry_duplicate_wire`: Statically detects duplicate wire keys `(Type, Enum?)` within `Circuit.build([...])` and `CircuitProvider(wires: [...])` list literals.
-  2. `circuitry_missing_wire`: Statically validates that every dependency declared via `.takes<T>()` / `.takesTagged<T, K>()` is fulfilled by another wire in the same static wire list. Safely skips lists with spread elements (`...wires`) or dynamic variables to prevent false positives.
-  3. `circuitry_prefer_trigger_wire`: Enforces compile-time blueprint conformance by warning when a class implementing `CircuitAction` is registered via `Wire` or `AsyncWire` instead of `TriggerWire`.
-  4. `circuitry_avoid_async_in_wire`: Warns when a synchronous `Wire(...)` factory returns a `Future<T>`, directing developers to use `AsyncWire<T>`.
+  1. `circuitry_duplicate_wire`: Statically detects duplicate wire keys `(Type, Enum?)` within `Circuit.build([...])` and `CircuitProvider(wires: [...])` list literals (skipping `InvalidType`/`DynamicType` and opaque dynamic tags).
+  2. `circuitry_missing_wire`: Statically validates that every dependency declared via `.takes<T>()` / `.takesTagged<T, K>()` is fulfilled by another wire in the same static wire list. Deduplicates repeated missing deps, highlights the tag argument when the type exists with another tag, and safely skips lists with `SpreadElement`, `IfElement`, `ForElement`, `NullAwareElement`, non-wire expressions, `InvalidType` outputs, or opaque tags.
+  3. `circuitry_prefer_trigger_wire`: `MultiAnalysisRule` enforcing `CircuitAction` blueprint conformance with distinct warnings for synchronous `Wire` and `AsyncWire` (noting `TriggerWire` is synchronous-only so async setup must move into an `AsyncWire` dependency).
+  4. `circuitry_avoid_async_in_wire`: Warns when a synchronous `Wire(...)` factory returns a `Future<T>`, `FutureOr<T>`, or widened async return type, excluding `async*` generators returning `Stream<T>`.
 - **Runtime-Only Cycle Detection:** Circular dependency detection is not performed statically by the analyzer plugin; cycles are detected at runtime during `Circuit.build(wires)` / `CircuitGraph.compile()` (throwing `CircularDependencyException`).
 - **Hermetic Testing:** Verified with `package:analyzer_testing` (`AnalysisRuleTest`) and `package:test_reflective_loader`, providing fast unit test coverage without external processes.
 

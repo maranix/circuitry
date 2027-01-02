@@ -221,7 +221,7 @@ dart compile exe benchmark/compilation_benchmark.dart -o /tmp/compilation_bench 
 
 ## DevTools Extension Setup
 
-To inspect your dependency graphs in Dart / Flutter DevTools without adding the ~15 MB web bundle to production builds:
+To inspect your dependency graphs in Dart / Flutter DevTools without adding the ~44 MB uncompressed web bundle to production builds:
 
 1. Add `circuitry_devtools_extension` to `dev_dependencies` so DevTools discovers `extension/devtools/config.yaml` automatically via `package_config.json`:
 ```yaml
@@ -260,7 +260,7 @@ dev_dependencies:
    }
    ```
 
-   > `registerVmServiceExtensions()` is also internally guarded by assertions (`isDebugMode`) and is a complete no-op in profile and release modes. The `registerCircuitryDevToolsExtension()` helper in `circuitry_devtools_extension` is a `@Deprecated` thin wrapper around this call.
+   > `registerVmServiceExtensions()` is also internally guarded by assertions (`isDebugMode`) and is a complete no-op in profile and release modes.
 
 3. Launch your app in debug mode and open DevTools. Select the **Circuitry** tab to access:
    - **Interactive DAG Canvas**: Horizontal topological wave columns, Bézier splines, action badges, and dependency illumination.
@@ -281,9 +281,9 @@ plugins:
 
 2. All four warning rules are **enabled by default** with zero configuration required:
    - **`circuitry_duplicate_wire`**: Flags duplicate wire keys `(Type, Enum?)` within static `Circuit.build([...])` or `CircuitProvider(wires: [...])` lists.
-   - **`circuitry_missing_wire`**: Validates that all `.takes<T>()` / `.takesTagged<T, K>()` dependencies are provided in static wire lists (skips lists with spread operators or non-wire expressions).
-   - **`circuitry_prefer_trigger_wire`**: Enforces `TriggerWire` for domain services implementing `CircuitAction`.
-   - **`circuitry_avoid_async_in_wire`**: Warns when synchronous `Wire` closures return a `Future<T>`.
+   - **`circuitry_missing_wire`**: Validates that all `.takes<T>()` / `.takesTagged<T, K>()` dependencies are provided in static wire lists (skips lists with spread operators, `if`/`for`/null-aware elements, non-wire expressions, or opaque dynamic tags).
+   - **`circuitry_prefer_trigger_wire`**: `MultiAnalysisRule` enforcing `TriggerWire` for domain services implementing `CircuitAction` (noting `TriggerWire` is synchronous-only for `AsyncWire` recipes).
+   - **`circuitry_avoid_async_in_wire`**: Warns when synchronous `Wire` closures return a `Future<T>`, `FutureOr<T>`, or widened async return type (excludes `async*` generators returning `Stream<T>`).
 
 > **Note:** Static circular dependency detection is **not** performed by the analyzer plugin. Cycles are detected at runtime during `Circuit.build(wires)`, which throws `CircularDependencyException` with the exact cycle path.
 
@@ -309,7 +309,7 @@ circuitry/
 │   │   └── test/                  # Unit tests for DAG, waves, laziness, disposal, and registry
 │   ├── circuitry_analyzer_plugin/ # First-party Dart Analysis Server plugin
 │   │   ├── lib/
-│   │   │   ├── circuitry_analyzer_plugin.dart # Public export of rules and utilities
+│   │   │   ├── circuitry_analyzer_plugin.dart # Public export of plugin and rules
 │   │   │   ├── main.dart          # Plugin entry point (top-level plugin variable)
 │   │   │   └── src/               # CircuitryPlugin, rules, and AST analysis utilities
 │   │   └── test/                  # AnalysisRuleTest test suite (analyzer_testing)
@@ -319,7 +319,7 @@ circuitry/
 │   │   │       ├── build/         # Compiled Flutter Web extension bundle
 │   │   │       └── config.yaml
 │   │   ├── lib/
-│   │   │   ├── circuitry_devtools_extension.dart # Public registration API
+│   │   │   ├── circuitry_devtools_extension.dart # Doc-only library entry point
 │   │   │   ├── main.dart          # DevToolsExtension web entry point
 │   │   │   └── src/               # UI controllers, models, screens, services, widgets
 │   │   └── test/                  # Model, controller, widget, and registration unit tests
