@@ -1,0 +1,14 @@
+name: dart_worker_pipeline
+description: Concurrent ETL worker pipeline example for circuitry demonstrating wave resolution, rollback, and disposal error aggregation.
+publish_to: 'none'
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  circuitry:
+    path: ../../packages/circuitry
+
+dev_dependencies:
+  test: ^1.25.0
