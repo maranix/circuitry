@@ -1,0 +1,14 @@
+name: dart_cli_notes
+description: Local JSON-backed notes CLI demonstrating Circuitry in pure Dart.
+publish_to: 'none'
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  circuitry:
+    path: ../../packages/circuitry
+
+dev_dependencies:
+  test: ^1.25.0
