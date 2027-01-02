@@ -1,3 +1,4 @@
+import 'package:circuitry/src/utils.dart';
 import 'package:circuitry/src/wire.dart';
 
 /// Base exception for all circuit-related errors.
@@ -36,9 +37,57 @@ final class const DisposedCircuitException([
   super.message = 'The Circuit has been disposed and cannot be used.',
 ]) extends CircuitException;
 
+/// Thrown when one or more asynchronous wires fail to initialize in a wave.
+final class const AsyncInitializationException(
+  super.message, {
+  required final List<WireKey> keys,
+  required final List<Object> errors,
+  required final List<StackTrace> stackTraces,
+}) extends CircuitException {
+  @override
+  String toString() => _formatMultiFailure(
+    runtimeType,
+    message,
+    errors,
+    stackTraces,
+    keys: keys,
+  );
+}
+
 /// Thrown when one or more disposal callbacks throw during circuit shutdown.
 final class const DisposalException(
   super.message, {
+  final List<WireKey> keys = const [],
   required final List<Object> errors,
   required final List<StackTrace> stackTraces,
-}) extends CircuitException;
+}) extends CircuitException {
+  @override
+  String toString() => _formatMultiFailure(
+    runtimeType,
+    message,
+    errors,
+    stackTraces,
+    keys: keys,
+  );
+}
+
+String _formatMultiFailure(
+  Type type,
+  String message,
+  List<Object> errors,
+  List<StackTrace> stackTraces, {
+  List<WireKey> keys = const [],
+}) {
+  final buffer = StringBuffer('$type: $message (${errors.length} failure(s))');
+  for (var i = 0; i < errors.length; i++) {
+    final keyLabel = i < keys.length ? '${formatWireKey(keys[i])}: ' : '';
+    buffer.write('\n[$i] $keyLabel${errors[i]}');
+    if (i < stackTraces.length) {
+      final trace = stackTraces[i].toString();
+      if (trace.isNotEmpty) {
+        buffer.write('\n$trace');
+      }
+    }
+  }
+  return buffer.toString();
+}
