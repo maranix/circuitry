@@ -6,7 +6,8 @@
 ///
 /// ## Core Concepts
 ///
-/// * [Circuit], the compiled dependency injection container and DAG compiler.
+/// * [Circuit], the compiled dependency injection container (DAG compilation is handled internally by `CircuitGraph`).
+/// * [CircuitGraphView], read-only view of a compiled dependency DAG.
 /// * [Wire], declarative recipes for synchronous, lazily evaluated singletons.
 /// * [AsyncWire], declarative recipes for asynchronous singletons resolved in parallel waves during build.
 /// * [TriggerWire], declarative recipes for actionable, callable singletons implementing [CircuitAction].
@@ -19,14 +20,9 @@
 /// ```dart
 /// import 'package:circuitry/circuitry.dart';
 ///
-/// final class DatabaseConfig {
-///   final String url;
-///   const DatabaseConfig(this.url);
-/// }
+/// final class const DatabaseConfig(final String url);
 ///
-/// final class DatabaseService {
-///   final DatabaseConfig config;
-///   DatabaseService(this.config);
+/// final class DatabaseService(final DatabaseConfig config) {
 ///   Future<void> close() async {}
 /// }
 ///
@@ -48,6 +44,8 @@ library;
 export 'src/circuit.dart';
 
 export 'src/exceptions.dart';
+
+export 'src/graph.dart' show CircuitGraphView;
 
 export 'src/introspection.dart' hide CircuitIntrospectionImpl;
 
