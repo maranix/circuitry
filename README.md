@@ -294,6 +294,7 @@ plugins:
 ```
 circuitry/
 ├── .github/workflows/ci.yml       # Automated format, analyze, and test verification
+├── examples/                      # 8 runnable pure Dart & Flutter workspace examples (see examples/README.md)
 ├── docs/
 │   ├── decisions.md               # Architectural decision records
 │   ├── architecture.md            # System architecture, module tree, and seams

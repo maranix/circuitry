@@ -14,3 +14,11 @@ workspace:
   - packages/circuitry_flutter/example
   - packages/circuitry_devtools_extension
   - packages/circuitry_analyzer_plugin
+  - examples/dart_cli_notes
+  - examples/dart_http_api
+  - examples/dart_worker_pipeline
+  - examples/dart_plugin_testing
+  - examples/flutter_session_app
+  - examples/flutter_ecommerce_checkout
+  - examples/flutter_offline_sync
+  - examples/flutter_analytics_dashboard

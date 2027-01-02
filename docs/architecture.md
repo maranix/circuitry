@@ -60,6 +60,7 @@ circuitry/
 │       │       ├── circuit_provider.dart   # CircuitProvider widget declarations and internal _CircuitScope
 │       │       └── circuit_state.dart      # CircuitState sealed hierarchy
 │       └── test/                  # Widget & lifecycle tests
+├── examples/                      # 8 runnable pure Dart & Flutter workspace examples (see examples/README.md)
 ├── docs/
 │   ├── decisions.md               # Architectural decision records
 │   ├── architecture.md            # Detailed system architecture, seams, and module tree
