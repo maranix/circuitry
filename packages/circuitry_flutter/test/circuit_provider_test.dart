@@ -154,7 +154,7 @@ void main() {
           () => const _RepositoryA(),
           onDispose: (_) => teardownLog.add('dispose:A'),
         );
-        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB, Enum>(
+        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB>(
           (_RepositoryA a) => _RepositoryB(a),
           onDispose: (_) => teardownLog.add('dispose:B'),
         );
@@ -376,7 +376,7 @@ void main() {
     testWidgets(
       'transitions to CircuitFailure when missing dependency is detected',
       (tester) async {
-        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB, Enum>(
+        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB>(
           (_RepositoryA a) => _RepositoryB(a),
         );
 
@@ -450,10 +450,10 @@ void main() {
       'transitions to CircuitFailure when circular dependency is detected',
       (tester) async {
         // Create cyclic wires: A depends on B, B depends on A
-        final wireA = Wire.takes<_RepositoryB>().to<_RepositoryA, Enum>(
+        final wireA = Wire.takes<_RepositoryB>().to<_RepositoryA>(
           (_) => const _RepositoryA(),
         );
-        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB, Enum>(
+        final wireB = Wire.takes<_RepositoryA>().to<_RepositoryB>(
           (a) => _RepositoryB(a),
         );
 
@@ -516,12 +516,20 @@ void main() {
       await tester.pump();
 
       expect(
-        find.text('Error: Bad state: database connection refused'),
+        find.textContaining('Error: AsyncInitializationException:'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Bad state: database connection refused'),
         findsOneWidget,
       );
       expect(capturedState, isA<CircuitFailure>());
       final failure = capturedState as CircuitFailure;
-      expect(failure.error, isA<StateError>());
+      expect(failure.error, isA<AsyncInitializationException>());
+      final initError = failure.error as AsyncInitializationException;
+      expect(initError.keys, equals([(String, null)]));
+      expect(initError.errors, hasLength(1));
+      expect(initError.errors.single, isA<StateError>());
     });
 
     testWidgets(
@@ -815,7 +823,11 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      expect(find.text('Failed: Bad state: disk corruption'), findsOneWidget);
+      expect(
+        find.textContaining('Failed: AsyncInitializationException:'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Bad state: disk corruption'), findsOneWidget);
     });
   });
 
@@ -1820,7 +1832,9 @@ void main() {
           isA<CircuitFailure>().having(
             (s) => s.error,
             'error',
-            isA<FormatException>(),
+            isA<AsyncInitializationException>()
+                .having((e) => e.keys, 'keys', equals([(String, null)]))
+                .having((e) => e.errors, 'errors', [isA<FormatException>()]),
           ),
         );
       },

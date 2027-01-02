@@ -13,29 +13,29 @@ void main() {
 
   group('DevTools Extension Public Registration APIs', () {
     test('registerCircuitryDevToolsExtension enables extensions and unregister disables them', () {
-      expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
+      expect(CircuitRegistry.instance.isEnabled, isFalse);
 
       // ignore: deprecated_member_use_from_same_package
       registerCircuitryDevToolsExtension();
-      expect(CircuitRegistry.instance.areExtensionsRegistered, isTrue);
+      expect(CircuitRegistry.instance.isEnabled, isTrue);
 
       // ignore: deprecated_member_use_from_same_package
       unregisterCircuitryDevToolsExtension();
-      expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
+      expect(CircuitRegistry.instance.isEnabled, isFalse);
     });
 
     test(
       'CircuitryDevTools static methods register and unregister extensions',
       () {
-        expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
+        expect(CircuitRegistry.instance.isEnabled, isFalse);
 
         // ignore: deprecated_member_use_from_same_package
         CircuitryDevTools.register();
-        expect(CircuitRegistry.instance.areExtensionsRegistered, isTrue);
+        expect(CircuitRegistry.instance.isEnabled, isTrue);
 
         // ignore: deprecated_member_use_from_same_package
         CircuitryDevTools.unregister();
-        expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
+        expect(CircuitRegistry.instance.isEnabled, isFalse);
       },
     );
   });
