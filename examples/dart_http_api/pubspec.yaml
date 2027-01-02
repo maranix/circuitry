@@ -1,0 +1,14 @@
+name: dart_http_api
+description: Pure dart:io multi-environment REST API demonstrating Circuitry parallel waves and reverse disposal.
+publish_to: 'none'
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  circuitry:
+    path: ../../packages/circuitry
+
+dev_dependencies:
+  test: ^1.25.0
