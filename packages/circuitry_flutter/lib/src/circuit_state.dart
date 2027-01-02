@@ -37,7 +37,8 @@ final class const CircuitReady(final Circuit circuit) extends CircuitState {
   int get hashCode => identityHashCode(circuit);
 
   @override
-  String toString() => 'CircuitReady($circuit)';
+  String toString() =>
+      'CircuitReady(disposed: ${circuit.isDisposed}, wires: ${circuit.graph.wireMap.length})';
 }
 
 /// State emitted when circuit construction or wire resolution throws an error.

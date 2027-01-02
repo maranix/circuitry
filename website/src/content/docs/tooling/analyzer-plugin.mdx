@@ -1,0 +1,107 @@
+---
+title: Analyzer Plugin
+description: Catch duplicate keys, missing wires, CircuitAction misuse, and async sync-wire closures inside your IDE and dart analyze.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`circuitry_analyzer_plugin` runs inside the Dart Analysis Server's plugin worker via `package:analysis_server_plugin`. You do not need extra daemons or separate CLI commands.
+
+## Setup
+
+Add the plugin under the top-level `plugins` key in `analysis_options.yaml`:
+
+```yaml title="analysis_options.yaml"
+plugins:
+  circuitry_analyzer_plugin: ^0.6.0
+```
+
+Inside this monorepo you can point at the local package:
+
+```yaml title="analysis_options.yaml"
+plugins:
+  circuitry_analyzer_plugin:
+    path: ./packages/circuitry_analyzer_plugin
+```
+
+All four rules register via `registerWarningRule(...)`, so they run at warning severity by default with no `diagnostics:` entries needed.
+
+## How it avoids false positives
+
+Every rule checks the declaring package URI (`package:circuitry/` or `package:circuitry_flutter/`), so unrelated classes named `Wire` in your app or third-party packages are ignored. Prefixed imports (like `import 'package:circuitry/circuitry.dart' as c;`) work as expected.
+
+Rules read resolved `typeArgumentTypes` in `.takes()` and `.takesTagged()`, match tags through canonical `WireTag` identity (handling dot-shorthands, aliases, and `const` enum references), and ignore `InvalidType` and `DynamicType` while code is still being typed.
+
+## Rules
+
+<Aside type="note" title="Cycle detection stays at runtime">
+  This plugin does not check for circular dependencies statically. Cycles are caught during `Circuit.build(wires)` / `CircuitGraph.compile()`, which throws `CircularDependencyException` with the exact trimmed cycle path.
+</Aside>
+
+### 1. `circuitry_duplicate_wire`
+
+Flags duplicate `(Type, Enum?)` keys inside static `Circuit.build([...])` and `CircuitProvider(wires: [...])` list literals. Skips `InvalidType`, `DynamicType`, and opaque dynamic tags.
+
+```dart
+// Warning: Duplicate wire registered for key 'DatabaseService'.
+await Circuit.build([
+  Wire(DatabaseService.new),
+  Wire(DatabaseService.new),
+]);
+
+// Valid: separated by enum tags.
+await Circuit.build([
+  Wire.tag<DatabaseConfig, Environment>(() => const DatabaseConfig('dev.db'), tag: .dev),
+  Wire.tag<DatabaseConfig, Environment>(() => const DatabaseConfig('prod.db'), tag: .prod),
+]);
+```
+
+### 2. `circuitry_missing_wire`
+
+Checks that every `.takes<T>()` and `.takesTagged<T, K>()` dependency is provided by another wire in the same static list. Repeated missing diagnostics are deduplicated, and if the type exists under a different tag, the warning highlights the tag argument directly.
+
+Lists containing spreads (`...otherWires`), `if`/`for`/null-aware elements (`?element`), non-wire expressions, `InvalidType` outputs, or opaque dynamic tags are skipped to avoid false positives.
+
+```dart
+// Warning: Missing dependency wire for key 'DatabaseService' required by 'UserService'.
+await Circuit.build([
+  Wire.takes<DatabaseService>().to(UserService.new),
+]);
+
+// Valid.
+await Circuit.build([
+  Wire(DatabaseService.new),
+  Wire.takes<DatabaseService>().to(UserService.new),
+]);
+```
+
+### 3. `circuitry_prefer_trigger_wire`
+
+A `MultiAnalysisRule` that enforces `TriggerWire` for types implementing `CircuitAction`. It emits distinct guidance depending on the wire you used:
+
+- On `Wire`, it tells you to switch to `TriggerWire`.
+- On `AsyncWire`, it explains that `TriggerWire` is synchronous-only, so async setup belongs in an `AsyncWire` dependency injected via `TriggerWire.takes<Dep>().to(...)`.
+
+```dart
+final class SendEmailAction implements CircuitAction {
+  Future<void> call(String to) async {}
+}
+
+// Warning.
+final bad = Wire(SendEmailAction.new);
+
+// Valid.
+final good = TriggerWire(SendEmailAction.new);
+```
+
+### 4. `circuitry_avoid_async_in_wire`
+
+Flags synchronous `Wire(...)` factories that return `Future<T>`, `FutureOr<T>`, or a widened async return type (for example `Wire<Object>(() async => 1)`). `async*` generators returning `Stream<T>` are excluded.
+
+```dart
+// Warning: Synchronous 'Wire' factory returns a Future. Use 'AsyncWire' instead.
+final bad = Wire(() async => DatabaseService.open());
+
+// Valid.
+final good = AsyncWire(DatabaseService.open);
+```

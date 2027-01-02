@@ -1,0 +1,57 @@
+---
+title: API Cheat Sheet
+description: Summary of public types and methods exported by circuitry and circuitry_flutter (v0.6.0).
+---
+
+## Pure Dart (`package:circuitry/circuitry.dart`)
+
+### Wire recipes
+
+| API | Description |
+| --- | --- |
+| `Wire<T>(factory, {onDispose})` | Lazy synchronous singleton |
+| `Wire.tag<T, K>(factory, {required tag, onDispose})` | Enum-tagged lazy synchronous singleton |
+| `Wire.takes<A>()` / `Wire.takesTagged<A, K>(tag)` | Typed accumulator chain ending in `.to(fn, {tag, onDispose})` |
+| `AsyncWire<T>(factory, {onDispose})` | Eager async singleton resolved in topological waves |
+| `AsyncWire.tag<T, K>(factory, {required tag, onDispose})` | Enum-tagged async singleton |
+| `AsyncWire.takes<A>()` / `AsyncWire.takesTagged<A, K>(tag)` | Async accumulator chain ending in `.to(fn, {tag, onDispose})` |
+| `TriggerWire<T extends CircuitAction>(factory, {onDispose})` | Lazy memoized callable action singleton (sync factory) |
+| `TriggerWire.tag<T, K>(factory, {required tag, onDispose})` | Enum-tagged action singleton |
+| `TriggerWire.takes<A>()` / `TriggerWire.takesTagged<A, K>(tag)` | Action accumulator chain ending in `.to(fn, {tag, onDispose})` |
+| `CircuitAction` | Blueprint marker interface for action classes |
+| `WireKey` | Type alias `(Type, Enum?)` with `.format()` extension |
+
+### Container, graph, and snapshots
+
+| API | Description |
+| --- | --- |
+| `Circuit.build(wires, {debugTag})` | Validates DAG, resolves async waves (`eagerError: false`), returns `Future<Circuit>` |
+| `circuit.get<T>()` / `circuit.getTagged<T, K>(tag)` | Synchronous O(1) lookup |
+| `circuit.isInitialized<T>()` / `isInitializedTagged<T, K>(tag)` / `isKeyInitialized(key)` | Instantiation state (`false` once `dispose()` begins) |
+| `circuit.dispose()` | Idempotent, concurrent-safe reverse-wave teardown |
+| `circuit.graph` | Read-only `CircuitGraphView` (`wireMap`, `maxLevel`, `topologicalOrder`, `dependenciesOf`, `dependentsOf`, `reverseDependencies`, `wiresAtLevel`, `asyncWiresAtLevel`) |
+| `circuit.inspect()` | Immutable point-in-time `CircuitIntrospection` snapshot (`toMermaid()`, `toJson()`, `maxWaveLevel`, `wires`) |
+
+### Registry and telemetry (debug only)
+
+| API | Description |
+| --- | --- |
+| `CircuitRegistry.instance.registerVmServiceExtensions()` | Registers `ext.circuitry.*` handlers and turns on events (no-op in profile/release) |
+| `CircuitRegistry.instance.unregisterVmServiceExtensions()` | Disables extension responses and silences events |
+| `CircuitRegistry.instance.isEnabled` | Reports whether telemetry and VM Service extensions are active |
+| `CircuitStatus` | Enum: `building`, `ready`, `failed`, `disposed` |
+
+## Flutter (`package:circuitry_flutter/circuitry_flutter.dart`)
+
+Re-exports all of `package:circuitry/circuitry.dart`, plus:
+
+| API | Description |
+| --- | --- |
+| `CircuitProvider({tag, wires, listener, builder})` | Async compilation host with `InheritedModel` per-tag scope, epoch race guard, and unmount disposal |
+| `CircuitProvider.value({tag, value, child})` | Synchronous injection that leaves ownership and `CircuitRegistry` untouched |
+| `CircuitProvider.of(context, {tag})` | O(1) lookup throwing distinct `StateError` messages for absent, building, or failed states |
+| `CircuitProvider.maybeOf(context, {tag})` | O(1) lookup returning `null` when absent, building, or failed |
+| `CircuitState` | Sealed hierarchy: `CircuitBuilding`, `CircuitReady(circuit)`, `CircuitFailure(error, stackTrace)` |
+| `CircuitBuilder<T>({circuitTag, builder})` | Localized leaf read with `InheritedModel` isolation |
+| `CircuitBuilder<T>.tagged({tag, circuitTag, builder})` | Tagged leaf read from an optional ancestor scope |
+| `CircuitErrorView(failure)` | Widgets-only debug diagnostic panel, tree-shaken in profile/release |

@@ -2,52 +2,27 @@
 
 import 'package:circuitry/circuitry.dart';
 
+import '_harness.dart';
+
 // Test service models for dependency injection benchmarks
-class ConfigService {
-  final String env;
-  ConfigService(this.env);
-}
+class ConfigService(final String env);
 
-class DatabaseService {
-  final ConfigService config;
-  DatabaseService(this.config);
-}
+class DatabaseService(final ConfigService config);
 
-class UserService {
-  final DatabaseService db;
-  UserService(this.db);
-}
+class UserService(final DatabaseService db);
 
-class OrderService {
-  final UserService users;
-  final DatabaseService db;
-  OrderService(this.users, this.db);
-}
+class OrderService(final UserService users, final DatabaseService db);
 
-class NotificationService {
-  final OrderService orders;
-  NotificationService(this.orders);
-}
+class NotificationService(final OrderService orders);
 
 enum AppScope { global, feature }
 
-class TaggedService {
-  final String label;
-  TaggedService(this.label);
-}
+class TaggedService(final String label);
 
-class CalculateTotalAction implements CircuitAction {
-  final ConfigService config;
-  CalculateTotalAction(this.config);
-
+class CalculateTotalAction(final ConfigService config)
+    implements CircuitAction {
   double call(double subtotal, double taxRate) => subtotal * (1 + taxRate);
 }
-
-/// Global volatile blackhole sink to prevent Dead-Code Elimination (DCE).
-/// Writing to this top-level variable prevents the Dart compiler (JIT and AOT)
-/// from optimizing away dependency retrieval loops or treating returned objects as dead.
-@pragma('vm:entry-point')
-Object? blackhole;
 
 void main() async {
   final circuit = await Circuit.build([
@@ -82,7 +57,7 @@ void main() async {
   const sampleRounds = 7;
 
   // Step 1: Calibrate empty loop baseline overhead
-  final loopOverheadMicros = _calibrateLoopOverhead(
+  final loopOverheadMicros = calibrateLoopOverhead(
     iterations: benchmarkIterations,
     rounds: sampleRounds,
   );
@@ -93,7 +68,7 @@ void main() async {
   );
 
   // Benchmark 1: Monomorphic Untagged Root Singleton (ConfigService)
-  _benchmark(
+  runBenchmark(
     name: 'Monomorphic: circuit.get<ConfigService>() [Untagged Root]',
     warmup: () {
       for (var i = 0; i < warmupIterations; i++) {
@@ -111,7 +86,7 @@ void main() async {
   );
 
   // Benchmark 2: Monomorphic Untagged Leaf Singleton (NotificationService - Depth 4)
-  _benchmark(
+  runBenchmark(
     name: 'Monomorphic: circuit.get<NotificationService>() [Untagged Leaf]',
     warmup: () {
       for (var i = 0; i < warmupIterations; i++) {
@@ -130,7 +105,7 @@ void main() async {
 
   // Benchmark 3: Polymorphic / Interleaved Multi-Service Retrieval (5 services round-robin)
   // Simulates real-world application code querying multiple distinct services in succession.
-  _benchmark(
+  runBenchmark(
     name: 'Interleaved: 5 distinct services in rotation [Polymorphic Cache]',
     warmup: () {
       for (var i = 0; i < warmupIterations ~/ 5; i++) {
@@ -157,8 +132,8 @@ void main() async {
   );
 
   // Benchmark 4: Tagged Singleton Retrieval (TaggedService with AppScope.global)
-  _benchmark(
-    name: 'Tagged: circuit.getTagged<TaggedService, AppScope>(.global)',
+  runBenchmark(
+    name: 'Tagged: circuit.getTagged<TaggedService, AppScope>(AppScope.global)',
     warmup: () {
       for (var i = 0; i < warmupIterations; i++) {
         blackhole = circuit.getTagged<TaggedService, AppScope>(AppScope.global);
@@ -175,7 +150,7 @@ void main() async {
   );
 
   // Benchmark 5: Action Singleton Retrieval (TriggerWire via fast-path)
-  _benchmark(
+  runBenchmark(
     name:
         'Action Wire: circuit.get<CalculateTotalAction>() [Retained Singleton]',
     warmup: () {
@@ -195,7 +170,7 @@ void main() async {
 
   // Benchmark 6: Direct Callable Action Invocation (retained instance)
   final action = circuit.get<CalculateTotalAction>();
-  _benchmark(
+  runBenchmark(
     name:
         'Callable Action: action(100.0, 0.08) [Retained Instance Direct Call]',
     warmup: () {
@@ -214,7 +189,7 @@ void main() async {
   );
 
   // Benchmark 7: End-to-End Container Lookup + Callable Action Execution
-  _benchmark(
+  runBenchmark(
     name: 'End-to-End: circuit.get<CalculateTotalAction>()(100.0, 0.08) [Read + Call]',
     warmup: () {
       for (var i = 0; i < warmupIterations; i++) {
@@ -233,7 +208,7 @@ void main() async {
 
   // Benchmark 8: Transient Allocation Baseline (recreating action instance on every invocation)
   final config = circuit.get<ConfigService>();
-  _benchmark(
+  runBenchmark(
     name: 'Transient Baseline: CalculateTotalAction(config)(100.0, 0.08) [Transient Churn]',
     warmup: () {
       for (var i = 0; i < warmupIterations; i++) {
@@ -260,66 +235,3 @@ void main() async {
   print('\n================================================================');
   await circuit.dispose();
 }
-
-int _calibrateLoopOverhead({required int iterations, required int rounds}) {
-  final times = <int>[];
-  for (var r = 0; r < rounds; r++) {
-    final sw = Stopwatch()..start();
-    for (var i = 0; i < iterations; i++) {
-      blackhole = null;
-    }
-    sw.stop();
-    times.add(sw.elapsedMicroseconds);
-  }
-  times.sort();
-  return times[rounds ~/ 2];
-}
-
-void _benchmark({
-  required String name,
-  required void Function() warmup,
-  required void Function() run,
-  required int iterations,
-  required int rounds,
-  required int loopOverheadMicros,
-}) {
-  warmup();
-
-  final times = <int>[]; // microseconds
-  for (var r = 0; r < rounds; r++) {
-    final sw = Stopwatch()..start();
-    run();
-    sw.stop();
-    times.add(sw.elapsedMicroseconds);
-  }
-
-  // Trim min and max outliers to isolate JIT GC/OS preemption spikes
-  times.sort();
-  final trimmed = times.sublist(1, rounds - 1);
-  final medianMicros = trimmed[trimmed.length ~/ 2];
-
-  final grossMicrosPerOp = medianMicros / iterations;
-  final grossOpsPerSec = (iterations / (medianMicros / 1000000)).round();
-
-  // Net timing (subtracting calibrated loop overhead)
-  final netMicros = (medianMicros - loopOverheadMicros)
-      .clamp(1, double.infinity)
-      .toInt();
-  final netNsPerOp = (netMicros / iterations) * 1000;
-  final netOpsPerSec = (iterations / (netMicros / 1000000)).round();
-
-  print(
-    '  $name:\n'
-    '    Gross: ${(medianMicros / 1000).toStringAsFixed(2)} ms '
-    '(${(grossMicrosPerOp * 1000).toStringAsFixed(2)} ns/op) '
-    '| ${_formatNumber(grossOpsPerSec)} ops/sec\n'
-    '    Net:   ${(netMicros / 1000).toStringAsFixed(2)} ms '
-    '(${netNsPerOp.toStringAsFixed(2)} ns/op) '
-    '| ${_formatNumber(netOpsPerSec)} net-ops/sec',
-  );
-}
-
-String _formatNumber(int number) => number.toString().replaceAllMapped(
-  RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-  (m) => '${m[1]},',
-);

@@ -1,15 +1,13 @@
 // ignore_for_file: avoid_print
 
+import 'dart:math' as math;
+
 import 'package:circuitry/circuitry.dart';
 import 'package:circuitry/src/graph.dart';
 
-/// Global volatile blackhole sink to prevent Dead-Code Elimination (DCE).
-@pragma('vm:entry-point')
-Object? blackhole;
+import '_harness.dart';
 
-class _BenchmarkAction implements CircuitAction {
-  final String dep;
-  _BenchmarkAction(this.dep);
+final class _BenchmarkAction(final String dep) implements CircuitAction {
   String call() => dep;
 }
 
@@ -36,27 +34,45 @@ final class _Node8 {}
 
 final class _Node9 {}
 
-// Helper to generate synthetic DAG of N nodes with multiple topological levels
-List<CircuitWire> _generateDag(int size) {
-  final wires = <CircuitWire>[];
+const _defaultActionCount = 5;
+const _nodeTypeCount = 10;
 
-  // Root wires (Level 0)
-  final rootCount = (size * 0.2).clamp(2, 20).toInt();
-  for (var i = 0; i < rootCount; i++) {
-    wires.add(
-      Wire.tag(
-        () => 'root_$i',
-        tag: _IndexTag.values[i % _IndexTag.values.length],
-      ),
+// Helper to generate a synthetic DAG with exactly [size] total wires across
+// multiple topological levels.
+List<CircuitWire> _generateDag(int size) {
+  if (size < 0) {
+    throw RangeError.value(size, 'size', 'DAG size must be non-negative.');
+  }
+
+  final actionCount = math.min(_defaultActionCount, math.max(0, size - 2));
+  final stringCount = size - actionCount;
+  if (stringCount > _IndexTag.values.length) {
+    throw RangeError.range(
+      stringCount,
+      0,
+      _IndexTag.values.length,
+      'size',
+      'Exceeds _IndexTag capacity (${_IndexTag.values.length}) for unique String keys.',
     );
   }
 
+  final wires = <CircuitWire>[];
+
+  // Root wires (Level 0)
+  final rootCount = math.min(
+    stringCount,
+    (stringCount * 0.2).clamp(2, 20).toInt(),
+  );
+  for (var i = 0; i < rootCount; i++) {
+    wires.add(Wire.tag(() => 'root_$i', tag: _IndexTag.values[i]));
+  }
+
   // Dependent wires (Levels 1+). Each node depends on the immediately
-  // preceding node, producing a genuine chain of depth `size - 1` so the
-  // benchmark exercises multi-wave level bucketing rather than a single wave.
-  for (var i = rootCount; i < size; i++) {
-    final depTag = _IndexTag.values[(i - 1) % _IndexTag.values.length];
-    final tag = _IndexTag.values[i % _IndexTag.values.length];
+  // preceding node, producing a String chain of depth `stringCount - rootCount`
+  // so the benchmark exercises multi-wave level bucketing rather than a single wave.
+  for (var i = rootCount; i < stringCount; i++) {
+    final depTag = _IndexTag.values[i - 1];
+    final tag = _IndexTag.values[i];
     wires.add(
       Wire.takesTagged<String, _IndexTag>(depTag)
           .to((dep) => 'node_${i}_from_$dep', tag: tag),
@@ -65,10 +81,11 @@ List<CircuitWire> _generateDag(int size) {
 
   // Actionable leaves, tagged with their own key type so they do not collide
   // with the String chain above but still exercise TriggerWire validation.
-  for (var i = 0; i < 5; i++) {
-    final tag = _IndexTag.values[i % _IndexTag.values.length];
+  for (var i = 0; i < actionCount; i++) {
+    final tag = _IndexTag.values[i];
+    final depTag = _IndexTag.values[i % stringCount];
     wires.add(
-      TriggerWire.takesTagged<String, _IndexTag>(tag)
+      TriggerWire.takesTagged<String, _IndexTag>(depTag)
           .to(_BenchmarkAction.new, tag: tag),
     );
   }
@@ -76,20 +93,31 @@ List<CircuitWire> _generateDag(int size) {
   return wires;
 }
 
-/// Generates a single 999-deep chain. Node `i` uses `_Node{i % 10}` and tag
-/// `t{i ~/ 10}`, so each key is unique while every node depends on its
+/// Generates a single `(size - 1)`-deep chain. Node `i` uses `_Node{i % 10}` and
+/// tag `t{i ~/ 10}`, so each key is unique while every node depends on its
 /// predecessor. A chain this deep previously forced `compile()` to scan the
 /// whole wire map once per level.
 List<CircuitWire> _generateDeepChain(int size) {
+  final maxCapacity = _nodeTypeCount * _IndexTag.values.length;
+  if (size < 0 || size > maxCapacity) {
+    throw RangeError.range(
+      size,
+      0,
+      maxCapacity,
+      'size',
+      'Exceeds _Node0.._Node9 x _IndexTag capacity ($maxCapacity).',
+    );
+  }
+
   final wires = <CircuitWire>[];
   for (var i = 0; i < size; i++) {
-    final tag = _IndexTag.values[(i ~/ 10) % _IndexTag.values.length];
+    final tag = _IndexTag.values[i ~/ _nodeTypeCount];
     if (i == 0) {
       wires.add(Wire.tag<_Node0, _IndexTag>(() => _Node0(), tag: tag));
       continue;
     }
-    final prevTag = _IndexTag.values[((i - 1) ~/ 10) % _IndexTag.values.length];
-    wires.add(switch (i % 10) {
+    final prevTag = _IndexTag.values[(i - 1) ~/ _nodeTypeCount];
+    wires.add(switch (i % _nodeTypeCount) {
       0 => Wire.takesTagged<_Node9, _IndexTag>(
         prevTag,
       ).to((_) => _Node0(), tag: tag),
@@ -228,7 +256,7 @@ enum _IndexTag {
   t99,
 }
 
-void main() async {
+void main() {
   print('================================================================');
   print('         CIRCUITRY DAG COMPILATION BENCHMARK SUITE              ');
   print('================================================================');
@@ -242,7 +270,7 @@ void main() async {
   const benchmarkRounds = 2000;
   const sampleRounds = 7;
 
-  _benchmark(
+  runBenchmark(
     name: 'CircuitGraph.compile() [10 nodes - Micro DAG]',
     warmup: () {
       for (var i = 0; i < warmupRounds; i++) {
@@ -256,9 +284,11 @@ void main() async {
     },
     iterations: benchmarkRounds,
     rounds: sampleRounds,
+    unit: 'compilation',
+    rateUnit: 'compilations',
   );
 
-  _benchmark(
+  runBenchmark(
     name: 'CircuitGraph.compile() [35 nodes - Standard Feature DAG]',
     warmup: () {
       for (var i = 0; i < warmupRounds; i++) {
@@ -272,9 +302,11 @@ void main() async {
     },
     iterations: benchmarkRounds,
     rounds: sampleRounds,
+    unit: 'compilation',
+    rateUnit: 'compilations',
   );
 
-  _benchmark(
+  runBenchmark(
     name: 'CircuitGraph.compile() [100 nodes - Enterprise Monolith DAG]',
     warmup: () {
       for (var i = 0; i < warmupRounds ~/ 2; i++) {
@@ -288,9 +320,11 @@ void main() async {
     },
     iterations: benchmarkRounds ~/ 2,
     rounds: sampleRounds,
+    unit: 'compilation',
+    rateUnit: 'compilations',
   );
 
-  _benchmark(
+  runBenchmark(
     name: 'CircuitGraph.compile() [1000 nodes - Deep Chain DAG]',
     warmup: () {
       for (var i = 0; i < 10; i++) {
@@ -304,6 +338,8 @@ void main() async {
     },
     iterations: 100,
     rounds: sampleRounds,
+    unit: 'compilation',
+    rateUnit: 'compilations',
   );
 
   if (blackhole == null) {
@@ -314,39 +350,3 @@ void main() async {
 
   print('\n================================================================');
 }
-
-void _benchmark({
-  required String name,
-  required void Function() warmup,
-  required void Function() run,
-  required int iterations,
-  required int rounds,
-}) {
-  warmup();
-
-  final times = <int>[]; // microseconds
-  for (var r = 0; r < rounds; r++) {
-    final sw = Stopwatch()..start();
-    run();
-    sw.stop();
-    times.add(sw.elapsedMicroseconds);
-  }
-
-  times.sort();
-  final trimmed = times.sublist(1, rounds - 1);
-  final medianMicros = trimmed[trimmed.length ~/ 2];
-  final microsPerOp = medianMicros / iterations;
-  final opsPerSec = (iterations / (medianMicros / 1000000)).round();
-
-  print(
-    '  $name:\n'
-    '    Median: ${(medianMicros / 1000).toStringAsFixed(2)} ms '
-    '(${microsPerOp.toStringAsFixed(2)} µs/compilation) '
-    '| ${_formatNumber(opsPerSec)} compilations/sec',
-  );
-}
-
-String _formatNumber(int number) => number.toString().replaceAllMapped(
-  RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-  (m) => '${m[1]},',
-);

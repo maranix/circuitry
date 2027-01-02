@@ -6,11 +6,11 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:circuitry_analyzer_plugin/src/utils/wire_analysis_utils.dart';
 
-/// Warns when a synchronous `Wire` factory closure returns a `Future`.
+/// Warns when a synchronous `Wire` factory closure returns a `Future` or `FutureOr`.
 final class CircuitryAvoidAsyncInWireRule() extends AnalysisRule {
   static const LintCode code = LintCode(
     'circuitry_avoid_async_in_wire',
-    "Synchronous 'Wire' factory returns a 'Future<{0}>'. Use 'AsyncWire' instead.",
+    "Synchronous 'Wire' factory returns a '{0}'. Use 'AsyncWire' instead.",
     correctionMessage: "Replace 'Wire' with 'AsyncWire'.",
     severity: .WARNING,
   );
@@ -18,7 +18,7 @@ final class CircuitryAvoidAsyncInWireRule() extends AnalysisRule {
   this
     : super(
         name: 'circuitry_avoid_async_in_wire',
-        description: 'Warns when a synchronous Wire factory returns a Future.',
+        description: 'Warns when a synchronous Wire factory returns a Future or FutureOr.',
       );
 
   @override
@@ -49,16 +49,14 @@ class _CircuitryAvoidAsyncInWireVisitor(final AnalysisRule rule)
 
   void _checkWire(Expression node) {
     final wire = extractWireDeclaration(node);
-    if (wire == null) return;
+    if (wire == null || !wire.isSyncWire) return;
 
-    if (!wire.isSyncWire) return;
-
-    if (isAsynchronousFactory(wire.factoryExpression, wire.outputType)) {
-      final unwrappedType = unwrapFutureType(wire.outputType);
-      rule.reportAtNode(
-        wire.node,
-        arguments: [unwrappedType.getDisplayString()],
-      );
+    final asyncReturn = describeAsyncFactoryReturn(
+      wire.factoryExpression,
+      wire.outputType,
+    );
+    if (asyncReturn != null) {
+      rule.reportAtNode(wire.node, arguments: [asyncReturn]);
     }
   }
 }

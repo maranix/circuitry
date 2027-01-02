@@ -1,0 +1,149 @@
+---
+const metrics = [
+  {
+    label: 'Untagged leaf get<T>()',
+    value: '20.65',
+    unit: 'ns',
+    detail: '48.4M ops/sec · direct Type lookup',
+  },
+  {
+    label: 'Action singleton get()',
+    value: '26.53',
+    unit: 'ns',
+    detail: '37.7M ops/sec · memoized TriggerWire',
+  },
+  {
+    label: 'Tagged getTagged<T, K>()',
+    value: '53.30',
+    unit: 'ns',
+    detail: '18.8M ops/sec · (Type, Enum) key',
+  },
+  {
+    label: '1,000-node chain compile',
+    value: '1.69',
+    unit: 'ms',
+    detail: 'O(V + E) single-pass grouping',
+  },
+];
+---
+
+<section class="bench-strip not-content" aria-label="Measured AOT performance">
+  <div class="bench-grid">
+    {
+      metrics.map((m) => (
+        <article class="bench-card">
+          <span class="bench-label">{m.label}</span>
+          <div class="bench-metric">
+            <strong class="bench-value">{m.value}</strong>
+            <span class="bench-unit">{m.unit}</span>
+          </div>
+          <span class="bench-detail">{m.detail}</span>
+        </article>
+      ))
+    }
+  </div>
+  <p class="bench-footnote">
+    Measured in Dart 3.14.0 AOT (<code>dart compile exe</code>, trimmed median of 7 rounds, net of
+    the 4.62 ns loop baseline).
+    <a href="/reference/benchmarks/">Read the benchmark notes</a>
+  </p>
+</section>
+
+<style>
+  .bench-strip {
+    margin-block: 1.25rem 0;
+  }
+
+  .bench-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.85rem;
+  }
+
+  @media (max-width: 960px) {
+    .bench-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 520px) {
+    .bench-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .bench-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 1.25rem;
+    border-radius: var(--c-radius-md);
+    background: var(--c-surface);
+    border: 1px solid transparent;
+  }
+
+  :root[data-theme='dark'] .bench-card {
+    border-color: var(--c-border);
+  }
+
+  .bench-label {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--c-ink-muted);
+  }
+
+  .bench-metric {
+    display: flex;
+    align-items: baseline;
+    gap: 0.28rem;
+  }
+
+  .bench-value {
+    font-size: clamp(1.7rem, 2.5vw, 2.1rem);
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-ink);
+  }
+
+  .bench-unit {
+    font-family: var(--sl-font-mono);
+    font-size: 0.82rem;
+    color: var(--c-ink-muted);
+  }
+
+  .bench-detail {
+    font-size: 0.78rem;
+    color: var(--c-ink-muted);
+    line-height: 1.4;
+  }
+
+  .bench-footnote {
+    margin: 0.9rem 0 0;
+    font-size: 0.84rem;
+    color: var(--c-ink-muted);
+  }
+
+  .bench-footnote code {
+    font-family: var(--sl-font-mono);
+    font-size: 0.84em;
+    padding: 0.06rem 0.3rem;
+    border-radius: 0.25rem;
+    border: 1px solid var(--c-border);
+    background: var(--sl-color-bg-inline-code);
+    color: var(--c-ink);
+  }
+
+  .bench-footnote a {
+    color: var(--c-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--c-border-strong);
+    text-underline-offset: 3px;
+  }
+
+  .bench-footnote a:hover {
+    text-decoration-color: var(--c-ink);
+  }
+</style>

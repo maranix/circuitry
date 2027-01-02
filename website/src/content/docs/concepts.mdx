@@ -1,0 +1,101 @@
+---
+title: Core Concepts
+description: How Circuitry represents wires, enum-tagged keys, dependency chains, and parallel async waves.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import DagPlayground from '../../components/DagPlayground.astro';
+
+Every dependency in Circuitry starts as a lightweight, stateless recipe (`CircuitWire`). When you pass a list of wires to `Circuit.build(wires)`, Circuitry builds a Directed Acyclic Graph (DAG), checks for duplicates, missing dependencies, and cycles, and only then starts creating instances.
+
+## Three wire types
+
+| Wire | What it holds | When it runs | How you read it |
+| --- | --- | --- | --- |
+| `Wire<T>` | Synchronous singleton | Lazily on first `get<T>()` (or earlier if an `AsyncWire` needs it) | `circuit.get<T>()` |
+| `AsyncWire<T>` | Asynchronous singleton | Eagerly during `Circuit.build`, wave by wave in parallel | `circuit.get<T>()` |
+| `TriggerWire<T extends CircuitAction>` | Callable action class | Lazily on first `get<T>()`, then kept in the container | `circuit.get<T>()` |
+
+`TriggerWire` exists so callable domain actions do not get mixed up with plain services. Actions implement the `CircuitAction` marker interface and define a normal Dart `call(...)` method with whatever parameters and return type you want (sync or async). Because Circuitry keeps the action instance after its first lookup, calling it repeatedly allocates nothing extra, and both DevTools and the analyzer plugin can recognize it as an action.
+
+<Aside type="tip">
+  `TriggerWire` factories must be synchronous. If an action relies on an async resource such as a database handle or HTTP client, register that resource as an `AsyncWire` and pass it in with `TriggerWire.takes<MyClient>().to(MyAction.new)`.
+</Aside>
+
+## Distinguishing instances with enum tags
+
+Every wire key is a Dart 3 record tuple `(Type, Enum?)`. Untagged wires use `(T, null)`. Tagged wires use `(T, K)` where `K extends Enum`.
+
+When you need two instances of the same type (a primary database and a read replica, or US and EU payment gateways), tag them with an enum instead of creating empty wrapper classes:
+
+```dart
+enum StoreRole { primary, readReplica }
+
+final wires = [
+  AsyncWire.tag<UserStore, StoreRole>(
+    () => UserStore.open('primary'),
+    tag: .primary,
+    onDispose: (s) => s.close(),
+  ),
+  AsyncWire.tag<UserStore, StoreRole>(
+    () => UserStore.open('replica'),
+    tag: .readReplica,
+    onDispose: (s) => s.close(),
+  ),
+];
+
+final primary = circuit.getTagged<UserStore, StoreRole>(.primary);
+final replica = circuit.getTagged<UserStore, StoreRole>(.readReplica);
+```
+
+### A note on Dart dot-shorthands
+
+`Wire.tag`, `AsyncWire.tag`, `TriggerWire.tag`, and `takesTagged` infer `K` from the tag argument. If you want to use a dot-shorthand like `tag: .prod`, give the call an explicit enum context type:
+
+```dart
+// Works: explicit <DatabaseConfig, Environment> gives `.prod` its type.
+Wire.tag<DatabaseConfig, Environment>(() => const DatabaseConfig('app.db'), tag: .prod)
+
+// Also works: inferred from the full enum value.
+Wire.tag(() => const DatabaseConfig('app.db'), tag: Environment.prod)
+```
+
+On chained builders, `.to<T>` accepts `{Enum? tag}` without a `K extends Enum` type parameter so single explicit type arguments such as `.to<NotesStore>(...)` compile cleanly.
+
+## Chaining dependencies with `.takes()`
+
+Declare what a wire needs using `.takes<A>()` and `.takesTagged<A, K>(tag)`. Repeated keys in the same chain are deduplicated before compilation.
+
+```dart
+// One dependency: pass a constructor or static tear-off directly.
+Wire.takes<DatabaseService>().to(UserService.new)
+
+// Two dependencies: unpack `(deps.$1, deps.$2)`.
+Wire.takes<UserService>()
+    .takes<Logger>()
+    .to((deps) => OrderService(deps.$1, deps.$2))
+
+// Three dependencies: unpack the nested record `((a, b), c)`.
+Wire.takes<DatabaseService>()
+    .takes<CacheClient>()
+    .takes<Logger>()
+    .to((deps) => OrderRepository(deps.$1.$1, deps.$1.$2, deps.$2))
+
+// Mix tagged and untagged dependencies freely.
+AsyncWire.takesTagged<DatabaseConfig, Environment>(Environment.prod)
+    .takes<Logger>()
+    .to(
+      (deps) => DatabaseService.open(deps.$1, deps.$2),
+      onDispose: (db) => db.close(),
+    )
+```
+
+## Watch parallel waves and rollback
+
+Click any node below to highlight its upstream dependencies and downstream dependents. Try **Fail Wave 1** to see why Circuitry waits for sibling async wires to settle before rolling back.
+
+<DagPlayground title="Wave Execution & Rollback Model" compact />
+
+## Compiled circuits stay immutable
+
+Once `Circuit.build(wires)` finishes, the container cannot be mutated. There is no API to swap a wire, override an instance, or reconfigure a live container. To change a dependency, build a new `Circuit` and dispose the old one in reverse topological order. That single rule prevents conflicting ownership and half-closed services.

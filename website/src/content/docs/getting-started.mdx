@@ -1,0 +1,127 @@
+---
+title: Getting Started
+description: Add Circuitry to a Dart or Flutter project, turn on the analyzer plugin, and build your first dependency graph.
+---
+
+import { Steps, Tabs, TabItem, Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Circuitry takes a list of stateless wire recipes, validates the dependency graph at startup, and hands back a `Circuit` container. You read singletons synchronously in **O(1)** and call `dispose()` when the scope ends.
+
+<Steps>
+
+1. **Add the package**
+
+   <Tabs>
+     <TabItem label="Pure Dart">
+       ```bash
+       dart pub add circuitry
+       ```
+     </TabItem>
+     <TabItem label="Flutter">
+       ```bash
+       flutter pub add circuitry_flutter
+       ```
+       `circuitry_flutter` re-exports `package:circuitry/circuitry.dart`, so you only need one dependency in `pubspec.yaml`.
+     </TabItem>
+   </Tabs>
+
+2. **Turn on edit-time checks (optional, recommended)**
+
+   Add `circuitry_analyzer_plugin` to the top-level `plugins` key in `analysis_options.yaml`:
+
+   ```yaml title="analysis_options.yaml"
+   plugins:
+     circuitry_analyzer_plugin: ^0.6.0
+   ```
+
+   All four warning rules turn on by default in VS Code, Android Studio, IntelliJ, `dart analyze`, and `flutter analyze`. Details are on the [Analyzer Plugin](/tooling/analyzer-plugin/) page.
+
+3. **Write your services and an action**
+
+   ```dart title="services.dart"
+   import 'package:circuitry/circuitry.dart';
+
+   enum Environment { dev, prod }
+
+   final class const DatabaseConfig(final String path);
+
+   final class DatabaseService(final DatabaseConfig config) {
+     static Future<DatabaseService> open(DatabaseConfig config) async =>
+         DatabaseService(config);
+
+     Future<void> close() async {}
+   }
+
+   final class UserService(final DatabaseService db) {
+     String get currentUser => 'Alice';
+   }
+
+   final class SendEmailAction(final UserService user) implements CircuitAction {
+     Future<bool> call(String recipient, {String? subject}) async => true;
+   }
+   ```
+
+4. **Build the graph, use it, and close it**
+
+   ```dart title="main.dart"
+   void main() async {
+     final circuit = await Circuit.build(
+       [
+         Wire.tag<DatabaseConfig, Environment>(
+           () => const DatabaseConfig('app.db'),
+           tag: .prod,
+         ),
+         AsyncWire.takesTagged<DatabaseConfig, Environment>(.prod).to(
+           DatabaseService.open,
+           onDispose: (db) => db.close(),
+         ),
+         Wire.takes<DatabaseService>().to(UserService.new),
+         TriggerWire.takes<UserService>().to(SendEmailAction.new),
+       ],
+       debugTag: 'main_circuit',
+     );
+
+     final user = circuit.get<UserService>();
+     final config = circuit.getTagged<DatabaseConfig, Environment>(.prod);
+     final sendEmail = circuit.get<SendEmailAction>();
+
+     await sendEmail(
+       'alice@example.com',
+       subject: 'Hi ${user.currentUser} (${config.path})',
+     );
+
+     // Disposes in reverse order: SendEmailAction -> UserService -> DatabaseService -> DatabaseConfig
+     await circuit.dispose();
+   }
+   ```
+
+</Steps>
+
+<Aside type="note" title="Cycles are checked at runtime">
+  The analyzer plugin flags duplicate keys, missing wires, `CircuitAction` misuse, and async closures inside sync `Wire`s while you edit. Dependency cycles are caught when `Circuit.build(wires)` runs, which throws `CircularDependencyException` with the exact trimmed cycle path.
+</Aside>
+
+## Read next
+
+<CardGrid>
+  <LinkCard
+    title="Core Concepts"
+    description="See how Wire, AsyncWire, TriggerWire, enum tags, and parallel waves work together."
+    href="/concepts/"
+  />
+  <LinkCard
+    title="Flutter Integration"
+    description="Bind Circuit lifecycles to widgets with CircuitProvider, CircuitBuilder, and CircuitErrorView."
+    href="/guides/flutter/"
+  />
+  <LinkCard
+    title="Error Handling & Rollback"
+    description="Catch collect-all async wave failures, rollback errors, and disposal exceptions."
+    href="/guides/error-handling/"
+  />
+  <LinkCard
+    title="8 Runnable Examples"
+    description="Browse four pure Dart apps and four Flutter apps you can clone and test today."
+    href="/examples/"
+  />
+</CardGrid>

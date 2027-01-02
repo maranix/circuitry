@@ -2,6 +2,32 @@
 
 All notable changes to the Circuitry monorepo are documented in this file.
 
+## 0.6.0 - 2027-01-02
+
+Aligned all four packages at `0.6.0` with audit hardening, structured error reporting, `InheritedModel`-backed Flutter scoping, package-origin analyzer checks, DevTools fixes, 8 workspace examples, and an Astro Starlight + Vite+ docs site.
+
+### `circuitry` v0.6.0
+- **Breaking:** Collect-all async wave resolution (`eagerError: false`) throwing `AsyncInitializationException` with `waveLevel`, `keys`, `errors`, `stackTraces`, and `rollbackErrors`.
+- **Breaking:** `Circuit.graph` now returns read-only `CircuitGraphView`; empty graphs report `maxLevel == -1` (out-of-range level lookups throw `RangeError`); builder `.to<T>(..., {Enum? tag})` drops `K extends Enum`; `CircuitRegistry.handleGetCircuits` returns `ServiceExtensionResponse.error` when disabled.
+- Added `WireDisposalError` and `DisposalException.entries`; forwarded non-`DisposalException` rollback errors, `DisposalException` alongside non-`AsyncInitializationException` build errors, and re-entrant sync / late async disposal failures to `Zone.current.handleUncaughtError`.
+- Made `CircuitIntrospection.of(circuit)` an immutable snapshot, included `dependencies` in `WireDescriptor` equality, hardened `CircuitRegistry` (`CircuitStatus`, `isEnabled`, guards), switched traversals to iterative loops with lazy `reverseDependencies`, stored untagged singletons solely in `_untaggedInstances` with `_nullSentinel`, and refreshed AOT benchmark numbers.
+
+### `circuitry_flutter` v0.6.0
+- Bumped `circuitry` dependency constraint to `^0.6.0`.
+- Switched `_CircuitScope` to `InheritedModel<Object>` with memoized merges and preserved same-tag lexical shadowing across `CircuitBuilding` and `CircuitFailure`.
+- Added pure-widgets `CircuitErrorView` gated behind `kDebugMode` so release builds tree-shake diagnostics.
+- Reported async `circuit.dispose()` failures via `FlutterError.reportError`, snapshotted `_lastWires`, guarded stale `didUpdateWidget` listener microtasks, and tightened `CircuitProvider.of` error messages.
+
+### `circuitry_analyzer_plugin` v0.6.0
+- Aligned version to `0.6.0` (bumped from `0.1.0`) and updated `analysis_server_plugin`, `analyzer`, `analyzer_testing`, and `test_reflective_loader`.
+- **Breaking:** Internalized `src/utils/wire_analysis_utils.dart` (removed from barrel export).
+- Verified `package:circuitry/` / `package:circuitry_flutter/` origin, added prefixed import and canonical `WireTag` resolution, handled `IfElement`/`ForElement`/`NullAwareElement`/`InvalidType`/`async*`/`FutureOr` edge cases, and converted `circuitry_prefer_trigger_wire` to `MultiAnalysisRule`.
+
+### `circuitry_devtools_extension` v0.6.0
+- **Breaking:** Removed deprecated `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` wrappers and dropped the `circuitry` dependency.
+- Bumped `material_ui` to `^1.14.0` and `extension/devtools/config.yaml` to `0.6.0`.
+- Hardened `WireNode`, `CircuitGraphData` (`computeCriticalPath`, `computeCriticalPathEdges`, SVG escaping, Mermaid parity), VM client/controller races and lifecycle sync, `DagCanvas`, `WaveWaterfallProfiler`, toolbar, and `WireDetailDrawer`.
+
 ## 0.5.2 - 2026-12-12
 
 ### `circuitry` v0.5.2

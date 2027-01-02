@@ -30,13 +30,13 @@
   - Detects duplicate wire keys (`DuplicateWireException`)
   - Identifies missing dependencies (`MissingWireException`)
   - Detects dependency cycles with exact cycle paths (`CircularDependencyException`)
-- **Parallel Topological Wave Resolution**: Resolves asynchronous singletons (`AsyncWire<T>`) concurrently level-by-level using `Future.wait` with fail-fast semantics (`eagerError: true`). Immediately rolls back and tears down partially created singletons if any wave fails.
-- **Type-Safe Accumulator Chaining**: Declare dependencies using `takes<A>()` and `takesTagged<B, K>(tag)`. Supports direct tear-offs (`.to(UserService.new)`) and destructuring nested tuples for multiple dependencies.
+- **Parallel Topological Wave Resolution**: Resolves asynchronous singletons (`AsyncWire<T>`) concurrently level-by-level using `Future.wait(eagerError: false)`. Waits for all in-flight wires in a failing wave to settle before rolling back initialized singletons in reverse topological order and throwing `AsyncInitializationException` with all wave failures.
+- **Type-Safe Accumulator Chaining**: Declare dependencies using `takes<A>()` and `takesTagged<B, K>(tag)` (repeated dependency keys are deduplicated). Supports direct tear-offs (`.to(UserService.new)`) and destructuring nested tuples for multiple dependencies. Builder `.to<T>` accepts `{Enum? tag}` so single explicit type arguments compile.
 - **Action Singletons (`TriggerWire<T extends CircuitAction>`)**: Dedicated recipe enforcing compile-time blueprint conformance with `CircuitAction`. Instantiated lazily on first read, memoized in container storage for O(1) subsequent access without recreation/GC churn, and callable using native Dart `call(...)` syntax with arbitrary parameters and return types (sync or async).
-- **Dot-Shorthand Tagging**: Supports tagged dependencies with Dart enum dot-shorthands (e.g. `tag: .prod`, `tag: .fast`), enabling multiple distinct singletons of the same generic Dart type without collisions.
-- **Reverse Topological Wave Disposal**: Idempotent teardown in reverse dependency waves (`leaves -> roots`), running parallel asynchronous `onDispose` callbacks and aggregating errors into `DisposalException`.
-- **On-Demand Introspection & Exporters**: Query direct and transitive dependents (`circuit.inspect().dependentsOf(key)`), inspect topological waves, and generate Mermaid diagrams (`toMermaid()`) or JSON schemas (`toJson()`). Fully tree-shaken in release builds when unused.
-- **DevTools Integration & Universal Extension Host**: Ambient `CircuitRegistry` tracks containers in debug mode and exposes VM Service endpoints (`ext.circuitry.getCircuits`, `ext.circuitry.getCircuitGraph`, `ext.circuitry.forceResolveWire`) when explicitly enabled via `CircuitRegistry.instance.registerVmServiceExtensions()`. In profile and release modes, registry tracking and `debugTag` are complete no-ops and tree-shaken with zero runtime or memory overhead. Preconfigured DevTools extension provides auto-discovery across CLI, backend, and Flutter apps.
+- **Tagged Singletons**: Supports enum-tagged dependencies via `(Type, Enum?)` keys, enabling multiple distinct singletons of the same generic Dart type without collisions. Because `Wire.tag` / `AsyncWire.tag` / `TriggerWire.tag` and `takesTagged` infer `K` from the enum argument, dot-shorthands (e.g. `tag: .prod`) require an explicit concrete enum context type (such as `Wire.tag<DatabaseConfig, Environment>(..., tag: .prod)`), and `.to<T>` takes `{Enum? tag}`.
+- **Reverse Topological Wave Disposal**: Idempotent teardown in reverse dependency waves (`leaves -> roots`), running parallel asynchronous `onDispose` callbacks and aggregating errors into `DisposalException` (with keys, errors, and formatted stack traces).
+- **On-Demand Introspection & Exporters**: `Circuit.graph` exposes a read-only `CircuitGraphView` (`maxLevel == -1` on empty graphs, `reverseDependencies` computed lazily on first access). `circuit.inspect()` captures an immutable point-in-time snapshot supporting `dependentsOf(key)`, `dependenciesOf(key)`, `topologicalOrder`, `toMermaid()`, and `toJson()` without pinning live instances or affecting `forceResolveWire`. Fully tree-shaken in release builds when unused.
+- **DevTools Integration & Universal Extension Host**: Ambient `CircuitRegistry` tracks containers and `CircuitStatus` (`building`, `ready`, `failed`, `disposed`) in debug mode, exposing `CircuitRegistry.instance.isEnabled` and VM Service endpoints (`ext.circuitry.getCircuits`, `ext.circuitry.getCircuitGraph`, `ext.circuitry.forceResolveWire`) when explicitly enabled via `CircuitRegistry.instance.registerVmServiceExtensions()`. In profile and release modes, registry tracking and `debugTag` are complete no-ops and tree-shaken with zero runtime or memory overhead. Preconfigured DevTools extension provides auto-discovery across CLI, backend, and Flutter apps.
 
 ---
 
@@ -141,7 +141,7 @@ To keep `circuitry` ultra-lightweight (~28 KB), the interactive visualizer is di
 1. Add `circuitry_devtools_extension` to your `dev_dependencies` so DevTools discovers `extension/devtools/config.yaml` automatically:
 ```yaml
 dev_dependencies:
-  circuitry_devtools_extension: ^0.5.2
+  circuitry_devtools_extension: ^0.6.0
 ```
 
 2. Enable the VM Service extensions in debug mode directly from `package:circuitry/circuitry.dart` (do **not** import `circuitry_devtools_extension` inside `lib/`, which triggers `depend_on_referenced_packages`):
@@ -172,7 +172,7 @@ For real-time edit-time validation and best practice warnings inside your IDE an
 
 ```yaml
 plugins:
-  circuitry_analyzer_plugin: ^0.1.0
+  circuitry_analyzer_plugin: ^0.6.0
 ```
 
 All four warning rules (`circuitry_duplicate_wire`, `circuitry_missing_wire`, `circuitry_prefer_trigger_wire`, and `circuitry_avoid_async_in_wire`) are enabled by default with zero extra configuration. Circular dependency detection runs at runtime during `Circuit.build(wires)`.
@@ -181,7 +181,7 @@ All four warning rules (`circuitry_duplicate_wire`, `circuitry_missing_wire`, `c
 
 ## Flutter Integration
 
-For Flutter applications, see [`circuitry_flutter`](https://pub.dev/packages/circuitry_flutter), which provides `CircuitProvider`, `CircuitState` pattern matching, and `InheritedWidget` scoping.
+For Flutter applications, see [`circuitry_flutter`](https://pub.dev/packages/circuitry_flutter), which provides `CircuitProvider`, `CircuitBuilder`, `CircuitState` pattern matching, `CircuitErrorView`, and `InheritedModel` per-tag scoping.
 
 ---
 

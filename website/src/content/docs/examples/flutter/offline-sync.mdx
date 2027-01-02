@@ -1,0 +1,25 @@
+---
+title: flutter_offline_sync
+description: A widgets-only offline notes app pairing Stream and ValueNotifier UI bindings with a four-wave async DAG and subscription cleanup.
+sidebar:
+  order: 3
+---
+
+`examples/flutter_offline_sync` keeps reactive state inside `Stream` and `ValueNotifier` objects while Circuitry handles initialization order and cleanup.
+
+- Wave 0: `ConnectivityMonitor` (broadcast `StreamController<ConnectivityStatus>`)
+- Wave 1 (parallel): `LocalNoteStore` and `RemoteSyncApi` with `onDispose` hooks
+- Wave 2: `SyncEngine` subscribing to connectivity, exposing `ValueNotifier<List<NoteRecord>>` and `ValueNotifier<SyncBannerState>`, and canceling its `StreamSubscription` inside `onDispose`
+- Wave 3 (lazy actions): `SaveNoteOfflineAction`, `SyncNowAction`, and `ToggleOnlineAction` via `TriggerWire`
+
+Widgets bind to changes with `StreamBuilder` and `ValueListenableBuilder`, while `CircuitBuilder` retrieves services and actions. Unmounting disposes `SyncEngine` first so no late connectivity events hit a closed store or API client.
+
+## Run and test
+
+```bash
+cd examples/flutter_offline_sync
+flutter test
+flutter run
+```
+
+[View source on GitHub →](https://github.com/maranix/circuitry/tree/main/examples/flutter_offline_sync)

@@ -1,0 +1,382 @@
+/* Circuitry documentation design system for Astro Starlight */
+@layer starlight.base, starlight.reset, starlight.core, starlight.content, starlight.components, starlight.components.icon, starlight.components.aside, starlight.utils, circuitry.tokens, circuitry.theme, circuitry.components;
+
+@layer circuitry.tokens {
+  :root {
+    --sl-font: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --sl-font-mono:
+      'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Monochrome light surfaces */
+    --c-bg: #ffffff;
+    --c-surface: #f6f6f6;
+    --c-surface-hover: #efefef;
+    --c-surface-raised: #ffffff;
+    --c-surface-code: #f6f8fa;
+    --c-border: #e5e5e5;
+    --c-border-strong: #d4d4d4;
+    --c-ink: #0f0f0f;
+    --c-ink-secondary: #404040;
+    --c-ink-muted: #5c5c5c;
+    --c-btn-bg: #0f0f0f;
+    --c-btn-fg: #ffffff;
+    --c-btn-bg-hover: #262626;
+    --c-active-bg: #f3f3f3;
+
+    /* Restrained semantic signals (used sparingly in the DAG simulator) */
+    --c-sig-up: #0369a1;
+    --c-sig-down: #6d28d9;
+    --c-sig-async: #b45309;
+    --c-sig-action: #0f766e;
+    --c-sig-error: #be123c;
+    --c-sig-edge: #a3a3a3;
+    --c-sig-up-bg: rgb(3 105 161 / 0.08);
+    --c-sig-down-bg: rgb(109 40 217 / 0.08);
+    --c-sig-async-bg: rgb(180 83 9 / 0.09);
+    --c-sig-action-bg: rgb(15 118 110 / 0.09);
+    --c-sig-error-bg: rgb(190 18 60 / 0.09);
+
+    --c-radius-sm: 0.5rem;
+    --c-radius-md: 0.75rem;
+    --c-radius-lg: 0.9rem;
+
+    /* Starlight tokens (light) */
+    --sl-color-accent-low: #f0f0f0;
+    --sl-color-accent: #0f0f0f;
+    --sl-color-accent-high: #0f0f0f;
+    --sl-color-white: #0f0f0f;
+    --sl-color-gray-1: #262626;
+    --sl-color-gray-2: #404040;
+    --sl-color-gray-3: #5c5c5c;
+    --sl-color-gray-4: #737373;
+    --sl-color-gray-5: #d4d4d4;
+    --sl-color-gray-6: #f3f3f3;
+    --sl-color-gray-7: #f8f8f8;
+    --sl-color-black: #ffffff;
+    --sl-color-bg: var(--c-bg);
+    --sl-color-bg-nav: rgb(255 255 255 / 0.92);
+    --sl-color-bg-sidebar: #ffffff;
+    --sl-color-bg-inline-code: #f2f2f2;
+    --sl-color-hairline: var(--c-border);
+    --sl-color-hairline-light: var(--c-border);
+    --sl-color-hairline-shade: var(--c-border);
+    --sl-color-text: var(--c-ink);
+    --sl-color-text-accent: var(--c-ink);
+    --sl-content-width: 48rem;
+    --sl-nav-height: 4rem;
+
+    color-scheme: light dark;
+    accent-color: #0f0f0f;
+    scrollbar-color: #bdbdbd #f6f6f6;
+  }
+
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+
+    /* Monochrome dark surfaces */
+    --c-bg: #09090b;
+    --c-surface: #121214;
+    --c-surface-hover: #1a1a1d;
+    --c-surface-raised: #111113;
+    --c-surface-code: #0d1117;
+    --c-border: #232326;
+    --c-border-strong: #323236;
+    --c-ink: #fafafa;
+    --c-ink-secondary: #d4d4d8;
+    --c-ink-muted: #a1a1aa;
+    --c-btn-bg: #fafafa;
+    --c-btn-fg: #09090b;
+    --c-btn-bg-hover: #e4e4e7;
+    --c-active-bg: #1a1a1e;
+
+    --c-sig-up: #38bdf8;
+    --c-sig-down: #a78bfa;
+    --c-sig-async: #fbbf24;
+    --c-sig-action: #2dd4bf;
+    --c-sig-error: #fb7185;
+    --c-sig-edge: #52525b;
+    --c-sig-up-bg: rgb(56 189 248 / 0.12);
+    --c-sig-down-bg: rgb(167 139 250 / 0.12);
+    --c-sig-async-bg: rgb(251 191 36 / 0.12);
+    --c-sig-action-bg: rgb(45 212 191 / 0.12);
+    --c-sig-error-bg: rgb(251 113 133 / 0.13);
+
+    /* Starlight tokens (dark) */
+    --sl-color-accent-low: #1f1f23;
+    --sl-color-accent: #fafafa;
+    --sl-color-accent-high: #fafafa;
+    --sl-color-white: #fafafa;
+    --sl-color-gray-1: #e4e4e7;
+    --sl-color-gray-2: #d4d4d8;
+    --sl-color-gray-3: #a1a1aa;
+    --sl-color-gray-4: #71717a;
+    --sl-color-gray-5: #27272a;
+    --sl-color-gray-6: #18181b;
+    --sl-color-gray-7: #121214;
+    --sl-color-black: #09090b;
+    --sl-color-bg: var(--c-bg);
+    --sl-color-bg-nav: rgb(9 9 11 / 0.9);
+    --sl-color-bg-sidebar: #09090b;
+    --sl-color-bg-inline-code: #1c1c20;
+    --sl-color-hairline: var(--c-border);
+    --sl-color-hairline-light: var(--c-border);
+    --sl-color-hairline-shade: var(--c-border);
+    --sl-color-text: var(--c-ink);
+    --sl-color-text-accent: var(--c-ink);
+
+    accent-color: #fafafa;
+    scrollbar-color: #3f3f46 #121214;
+  }
+
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+
+  @media (forced-colors: active) {
+    :root,
+    :root[data-theme='dark'],
+    :root[data-theme='light'] {
+      --c-bg: Canvas;
+      --c-surface: Canvas;
+      --c-surface-raised: Canvas;
+      --c-border: CanvasText;
+      --c-border-strong: CanvasText;
+      --c-ink: CanvasText;
+      --c-ink-secondary: CanvasText;
+      --c-ink-muted: CanvasText;
+    }
+  }
+}
+
+@layer circuitry.theme {
+  body {
+    background: var(--c-bg);
+    color: var(--c-ink);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Hide Starlight default splash title panel when custom HeroSection renders */
+  :root:has(.circuitry-landing) main > .content-panel:has(> .sl-container > h1#_top) {
+    display: none;
+  }
+
+  :root:has(.circuitry-landing) .content-panel {
+    padding-block: 0 4rem;
+    border-block-start: 0;
+  }
+
+  :root:has(.circuitry-landing) .sl-container {
+    max-inline-size: 70rem;
+  }
+
+  /* Minimal header */
+  header.header {
+    background: var(--sl-color-bg-nav);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-block-end: 1px solid var(--c-border);
+    box-shadow: none;
+  }
+
+  .site-title {
+    color: var(--c-ink);
+    font-weight: 600;
+    font-size: 1.05rem;
+    letter-spacing: -0.025em;
+    gap: 0.55rem;
+  }
+
+  .site-title img {
+    block-size: 1.45rem;
+    inline-size: auto;
+  }
+
+  /* Quiet outlined search trigger */
+  site-search button[data-open-modal] {
+    border: 1px solid var(--c-border-strong);
+    background: var(--c-bg);
+    border-radius: 0.5rem;
+    color: var(--c-ink-muted);
+    box-shadow: none;
+  }
+
+  site-search button[data-open-modal]:hover {
+    border-color: var(--c-ink);
+    color: var(--c-ink);
+  }
+
+  /* Focus rings */
+  :where(a:any-link, button, summary, [tabindex='0']):focus-visible {
+    outline: 2px solid var(--c-ink);
+    outline-offset: 2px;
+  }
+
+  /* Editorial docs typography — calm medium weights */
+  .sl-markdown-content h1,
+  #\_top {
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    line-height: 1.12;
+  }
+
+  .sl-markdown-content h2 {
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    margin-block-start: 2.5rem;
+  }
+
+  .sl-markdown-content h3 {
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+
+  .sl-markdown-content a:not(:where(.not-content *)) {
+    color: var(--c-ink);
+    text-decoration-color: var(--c-border-strong);
+    text-underline-offset: 3px;
+  }
+
+  .sl-markdown-content a:not(:where(.not-content *)):hover {
+    text-decoration-color: var(--c-ink);
+  }
+
+  /* Sidebar — neutral pill with crisp left ink bar */
+  .sidebar-content a[aria-current='page'] {
+    background: var(--c-active-bg);
+    color: var(--c-ink);
+    font-weight: 500;
+    border-inline-start: 2px solid var(--c-ink);
+    border-radius: 0 0.375rem 0.375rem 0;
+  }
+
+  .sidebar-content a:not([aria-current='page']) {
+    color: var(--c-ink-muted);
+  }
+
+  .sidebar-content a:not([aria-current='page']):hover {
+    color: var(--c-ink);
+    background: var(--c-active-bg);
+  }
+
+  .sidebar-content .sl-badge {
+    font-family: var(--sl-font-mono);
+    font-size: 0.62rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    border: 1px solid var(--c-border-strong);
+    background: transparent;
+    color: var(--c-ink-muted);
+    padding: 0.06rem 0.36rem;
+    border-radius: 0.3rem;
+  }
+
+  /* Inline code (scoped strictly to prose so components stay clean) */
+  .sl-markdown-content :not(pre) > code:not(:where(.not-content *)) {
+    font-size: 0.85em;
+    padding: 0.1em 0.35em;
+    border-radius: 0.3rem;
+    border: 1px solid var(--c-border);
+    background: var(--sl-color-bg-inline-code);
+    color: var(--c-ink);
+  }
+
+  .sl-markdown-content :is(h1, h2, h3, h4) code:not(:where(.not-content *)) {
+    font-size: 0.88em;
+    padding: 0.04em 0.28em;
+    border: 1px solid var(--c-border);
+    border-radius: 0.32rem;
+    background: var(--sl-color-bg-inline-code);
+    font-weight: 500;
+  }
+
+  /* Landing page section headings — quiet & spacious */
+  .circuitry-section-head {
+    margin-block: 4.5rem 1.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .circuitry-eyebrow {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--c-ink-muted);
+    margin-block-end: 0.3rem;
+  }
+
+  .circuitry-section-title {
+    margin: 0;
+    font-size: clamp(1.5rem, 2.5vw, 2rem);
+    font-weight: 500;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    color: var(--c-ink);
+  }
+
+  .circuitry-section-sub {
+    margin: 0.5rem 0 0;
+    color: var(--c-ink-muted);
+    max-inline-size: 60ch;
+    font-size: 0.96rem;
+    line-height: 1.58;
+  }
+
+  .circuitry-section-sub code {
+    font-family: var(--sl-font-mono);
+    font-size: 0.84em;
+    padding: 0.06rem 0.32rem;
+    border-radius: 0.28rem;
+    border: 1px solid var(--c-border);
+    background: var(--sl-color-bg-inline-code);
+    color: var(--c-ink);
+  }
+
+  .circuitry-section-link {
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: var(--c-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--c-border-strong);
+    text-underline-offset: 4px;
+    white-space: nowrap;
+  }
+
+  .circuitry-section-link:hover {
+    text-decoration-color: var(--c-ink);
+  }
+
+  /* Responsive table wrapper */
+  .circuitry-table-wrap {
+    overflow-x: auto;
+    max-inline-size: 100%;
+    margin-block: 1rem;
+    border: 1px solid var(--c-border);
+    border-radius: var(--c-radius-md);
+    background: var(--c-bg);
+  }
+
+  .circuitry-table-wrap table {
+    margin: 0;
+    inline-size: 100%;
+  }
+
+  /* Legacy scrollbar fallback */
+  @supports not (scrollbar-color: auto) {
+    :root::-webkit-scrollbar {
+      inline-size: 10px;
+      block-size: 10px;
+    }
+    :root::-webkit-scrollbar-thumb {
+      background: #737373;
+      border-radius: 999px;
+    }
+    :root::-webkit-scrollbar-track {
+      background: var(--c-surface);
+    }
+  }
+}

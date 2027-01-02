@@ -1,0 +1,52 @@
+---
+title: Introspection & Export
+description: Inspect compiled DAG topology, take point-in-time snapshots, and export Mermaid or JSON diagrams.
+---
+
+Circuitry's inspection APIs let you inspect dependencies at runtime while tree-shaking cleanly when unused in production builds.
+
+## Read-only `Circuit.graph` (`CircuitGraphView`)
+
+`circuit.graph` gives you read-only access to the compiled graph without exposing internal mutators or `compile()`:
+
+```dart
+final graph = circuit.graph;
+
+print('Wires: ${graph.wireMap.length}');
+print('Max wave level: ${graph.maxLevel}'); // -1 for an empty graph
+print('Topological order: ${graph.topologicalOrder}');
+
+// Direct and transitive queries (reverseDependencies computes on first read)
+final directDeps = graph.dependenciesOf((OrderRepository, null));
+final allDependents = graph.dependentsOf(
+  (DataSource, SourceChannel.events),
+  transitive: true,
+);
+```
+
+Empty graphs return `maxLevel == -1`. Calling `wiresAtLevel(level)` or `asyncWiresAtLevel(level)` out of range throws `RangeError`. Because `reverseDependencies` computes lazily on first access, apps that skip inspection pay nothing at compile time.
+
+## Point-in-time snapshots (`circuit.inspect()`)
+
+`circuit.inspect()` (`CircuitIntrospection.of(circuit)`) records initialization state at the moment you call it:
+
+- Keeping a snapshot does not retain live singleton instances or interfere with `forceResolveWire`.
+- Each `WireDescriptor` stores `isInitialized`, `isAsync`, `isAction`, `topologicalLevel`, and `dependencies` (all included in `==` and `hashCode`).
+- `maxWaveLevel` is `-1` for an empty graph.
+
+```dart
+final snapshot = circuit.inspect();
+
+// Mermaid flowchart with collision-free node IDs
+final mermaid = snapshot.toMermaid(showStatus: true, groupByWave: true);
+print(mermaid);
+
+// Structured JSON (handy for a diagnostic /graph endpoint)
+final json = snapshot.toJson();
+```
+
+## Where examples use this
+
+- [`dart_http_api`](/examples/dart/http-api/) serves `circuit.inspect().toJson()` from `GET /graph`.
+- [`dart_cli_notes`](/examples/dart/cli-notes/) prints `circuit.inspect().toMermaid()` when run with `--graph`.
+- [`flutter_analytics_dashboard`](/examples/flutter/analytics-dashboard/) renders `circuit.graph.maxLevel`, `circuit.graph.topologicalOrder.length`, and live Mermaid output inside each tenant panel.

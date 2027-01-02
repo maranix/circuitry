@@ -3,11 +3,25 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vitepress dev",
-    "build": "vitepress build",
-    "preview": "vitepress preview"
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "check": "vp check",
+    "lint": "vp lint",
+    "format": "vp fmt",
+    "typecheck": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "@fontsource-variable/inter": "^6.0.3",
+    "@fontsource-variable/jetbrains-mono": "^6.0.3",
+    "astro": "^7.5.8"
   },
   "devDependencies": {
-    "vitepress": "^1.6.3"
+    "@astrojs/check": "^0.9.8",
+    "starlight-links-validator": "^0.28.1",
+    "typescript": "^5.9.3",
+    "vite-plus": "^1.12.0"
   }
 }

@@ -1,0 +1,18 @@
+name: flutter_session_app
+description: Sign-in/sign-out task workspace demonstrating nested global and user-scoped CircuitProvider lifecycles.
+publish_to: 'none'
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  circuitry_flutter:
+    path: ../../packages/circuitry_flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

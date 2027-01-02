@@ -1,0 +1,75 @@
+---
+title: Architecture & Lifecycle
+description: How the four Circuitry packages fit together, how DAG compilation and async rollback work, and how Flutter scopes isolate rebuilds.
+---
+
+import { FileTree } from '@astrojs/starlight/components';
+
+![Circuitry Architecture diagram showing Declarative Wires, DAG Compiler, Parallel Topological Waves, Compiled Container, and Flutter Bridge](/circuitry-architecture.svg)
+
+## Monorepo layout
+
+<FileTree>
+- packages/
+  - circuitry/ Pure Dart runtime DI engine (~28 KB)
+    - benchmark/ AOT retrieval & compilation benchmarks
+    - lib/circuitry.dart Public barrel export
+    - lib/src/
+      - circuit.dart Container & lifecycle execution
+      - exceptions.dart CircuitException sealed hierarchy
+      - graph.dart CircuitGraph (internal) & CircuitGraphView (public)
+      - introspection.dart Immutable snapshot, Mermaid & JSON export
+      - registry.dart Debug-only CircuitRegistry & VM Service endpoints
+      - wire.dart WireKey, Wire, AsyncWire, TriggerWire, builders
+  - circuitry_flutter/ Flutter framework bridge
+    - lib/circuitry_flutter.dart Barrel + pure Dart re-export
+    - lib/src/
+      - circuit_builder.dart Leaf reads (CircuitBuilder & .tagged)
+      - circuit_error_view.dart Debug-only pure-widgets diagnostics panel
+      - circuit_provider.dart CircuitProvider & InheritedModel _CircuitScope
+      - circuit_state.dart Sealed CircuitState hierarchy
+  - circuitry_analyzer_plugin/ Dart Analysis Server plugin
+    - lib/src/rules/ 4 default-enabled warning rules
+  - circuitry_devtools_extension/ Opt-in Flutter Web DevTools UI
+    - extension/devtools/ Compiled web bundle & config.yaml
+    - lib/src/ Navigator, DagCanvas, Waterfall, DetailDrawer
+- examples/ 8 runnable Dart & Flutter workspace examples
+- website/ Astro Starlight + Vite+ documentation site
+</FileTree>
+
+## Why untagged lookups skip record keys
+
+A naive DI map keyed by `(Type, Enum?)` allocates a record tuple on every `get<T>()` call. `Circuit` splits storage instead: untagged singletons live in `Map<Type, Object?> _untaggedInstances`, and tagged singletons live in `Map<WireKey, Object?> _instances`. A private `_nullSentinel` distinguishes a cached `null` value from a miss in one hash lookup.
+
+That change pushed AOT untagged reads to ~18–21 ns per lookup (48M–54M ops/sec; ~26.5 ns for `Action`). Full numbers are on the [Benchmarks](/reference/benchmarks/) page.
+
+## Single-pass DAG compilation
+
+Inside `Circuit.build(wires)`, `CircuitGraph` validates the graph before constructing anything:
+
+1. Builds the wire map in one pass and throws `DuplicateWireException` on repeated keys.
+2. Checks every declared dependency exists and throws `MissingWireException` if any edge is missing.
+3. Runs iterative DFS to detect cycles (`CircularDependencyException`) and assign topological wave levels. Because the traversal is iterative rather than recursive, deep chains of 1,000+ nodes compile without hitting stack limits (~1.69 ms in AOT).
+4. Buckets wires by wave level in a single pass (`wiresByLevel`, `asyncWiresByLevel`). Empty graphs return `maxLevel == -1`.
+5. Exposes only the read-only `CircuitGraphView` interface through `circuit.graph`. `CircuitGraph` itself stays internal and locks after `compile()`.
+
+## Collect-all async waves and rollback
+
+Each wave runs its `AsyncWire`s concurrently via `Future.wait(..., eagerError: false)`. When an async factory throws, failing fast would dispose dependencies while sibling futures in that same wave are still running. Waiting for every in-flight wire in the wave to settle first lets Circuitry roll back initialized instances cleanly in reverse topological order.
+
+After settling and rolling back, `Circuit.build` emits `circuit_failed` to `CircuitRegistry` (in debug mode) and throws a single `AsyncInitializationException` holding `waveLevel`, `keys`, `errors`, `stackTraces`, and any `rollbackErrors`.
+
+## Reverse-wave disposal
+
+`circuit.dispose()` is idempotent. Calling it twice or concurrently makes both callers await the same `_disposeFuture`.
+
+- Waves tear down from leaves back to roots (`maxLevel` down to `0`), running `onDispose` hooks concurrently within each wave.
+- Errors thrown during teardown never stop the remaining waves from closing. Every failure is collected into `DisposalException` with `entries: List<WireDisposalError>`.
+- `isInitialized`, `isInitializedTagged`, and `isKeyInitialized` immediately return `false` once disposal starts.
+- If a sync factory re-entrantly triggers `dispose()` while running, `_resolveSyncWire` skips caching and runs best-effort disposal on the returned instance.
+
+## Per-tag `InheritedModel` scoping in Flutter
+
+`_CircuitScope` extends `InheritedModel<Object>` and stores `Map<Enum, CircuitState> taggedStates` as its single source of truth, memoized with `_TaggedStatesCache`. Widgets subscribe either to `_untaggedAspect` or to a specific enum tag, so updating a feature scope leaves unrelated consumers alone.
+
+Storing `CircuitState` instead of only ready `Circuit` instances also ensures same-tag lexical shadowing holds during `CircuitBuilding` and `CircuitFailure`. Inside `CircuitProvider`, `_CircuitWireProviderState` compiles directly in one `StatefulWidget` hop and snapshots `_lastWires = List.unmodifiable(widget.wires)` so even in-place mutations on a caller-owned list are caught.

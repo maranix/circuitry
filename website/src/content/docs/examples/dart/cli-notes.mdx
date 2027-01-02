@@ -1,0 +1,62 @@
+---
+title: dart_cli_notes
+description: A JSON-backed pure Dart CLI using tagged config, AsyncWire teardown, TriggerWire actions, Mermaid export, and an in-memory store override.
+sidebar:
+  order: 1
+---
+
+import { FileTree } from '@astrojs/starlight/components';
+
+`examples/dart_cli_notes` is a small command-line notes app backed by a local JSON file.
+
+## What to look at
+
+`Environment.local` and `Environment.test` tag `NotesConfig` using `Wire.tag<NotesConfig, Environment>`. `FileNotesStore.open` runs as an `AsyncWire.takesTagged` paired with `onDispose: (store) => store.close()`, so the store flushes and closes on exit.
+
+`AddNoteAction`, `ListNotesAction`, and `ClearNotesAction` implement `CircuitAction` and use `TriggerWire` constructor tear-offs. Passing `--graph` prints `circuit.inspect().toMermaid()`. Inside `bin/notes.dart`, `CircuitRegistry.instance.registerVmServiceExtensions()` stays wrapped inside `assert(...)`. In tests, `InMemoryNotesStore` replaces `FileNotesStore` by passing a custom `storeWire` to `buildNotesCircuit`.
+
+## Project layout
+
+<FileTree>
+- examples/dart_cli_notes/
+  - bin/notes.dart CLI entry point & flag parsing
+  - lib/
+    - actions.dart AddNoteAction, ListNotesAction, ClearNotesAction
+    - circuit.dart Composable buildNotesWires() & buildNotesCircuit()
+    - storage.dart Environment, NotesConfig, FileNotesStore, InMemoryNotesStore
+  - test/notes_cli_test.dart In-memory & file-backed tests
+</FileTree>
+
+## Core wiring
+
+```dart title="examples/dart_cli_notes/lib/circuit.dart"
+List<CircuitWire> buildNotesWires({
+  Environment env = .local,
+  String filePath = 'notes.json',
+  AsyncWire<NotesStore>? storeWire,
+}) => [
+  Wire.tag<NotesConfig, Environment>(() => NotesConfig(filePath), tag: env),
+  storeWire ??
+      AsyncWire.takesTagged<NotesConfig, Environment>(env).to<NotesStore>(
+        FileNotesStore.open,
+        onDispose: (store) => store.close(),
+      ),
+  TriggerWire.takes<NotesStore>().to(AddNoteAction.new),
+  TriggerWire.takes<NotesStore>().to(ListNotesAction.new),
+  TriggerWire.takes<NotesStore>().to(ClearNotesAction.new),
+];
+```
+
+## Run and test
+
+```bash
+cd examples/dart_cli_notes
+
+dart run bin/notes.dart add "Buy coffee beans"
+dart run bin/notes.dart list
+dart run bin/notes.dart clear
+dart run bin/notes.dart --graph   # Prints Mermaid DAG
+dart test
+```
+
+[View source on GitHub →](https://github.com/maranix/circuitry/tree/main/examples/dart_cli_notes)

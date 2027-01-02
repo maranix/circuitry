@@ -1,0 +1,56 @@
+---
+title: flutter_analytics_dashboard
+description: A multi-tenant dashboard showing same-tag lexical shadowing, InheritedModel isolation, deferred warm-up, and live Mermaid inspection.
+sidebar:
+  order: 4
+---
+
+`examples/flutter_analytics_dashboard` pairs a lightweight global scope with nested tenant scopes that intentionally share the same enum tag.
+
+`DashboardScope.global` initializes only `GlobalAppConfig` and `GlobalSession`. Heavy `AnalyticsEngine` warm-up runs inside each `CircuitProvider(tag: DashboardScope.tenant, ...)` with a skeleton view and `CircuitErrorView(failure)`. Nesting a second `CircuitProvider(tag: DashboardScope.tenant)` shadows the outer tenant in every state (including `CircuitBuilding` and `CircuitFailure`), while `DashboardScope.global` remains reachable in O(1) via `InheritedModel`.
+
+Each tenant panel also displays `circuit.graph.maxLevel`, `circuit.graph.topologicalOrder.length`, and `circuit.inspect().toMermaid()`. `RunMetricQueryAction` (`TriggerWire`) updates a `ValueNotifier<List<MetricSnapshot>>` on `AnalyticsEngine`, so only the metric list rebuilds when a query runs.
+
+## Root shell
+
+```dart title="examples/flutter_analytics_dashboard/lib/main.dart"
+class _AnalyticsDashboardAppState extends State<AnalyticsDashboardApp> {
+  // Keep wire recipes cached on State rather than allocating inside build().
+  late final List<CircuitWire> _globalWires = buildGlobalDashboardWires();
+
+  @override
+  Widget build(BuildContext context) => WidgetsApp(
+    color: const Color(0xFF0F172A),
+    pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+      settings: settings,
+      pageBuilder: (ctx, _, _) => builder(ctx),
+    ),
+    home: CircuitProvider(
+      tag: DashboardScope.global,
+      wires: _globalWires,
+      listener: (_, state) => switch (state) {
+        CircuitBuilding() => debugPrint('[DashboardGlobal] Opening global shell...'),
+        CircuitReady(:final circuit) => debugPrint(
+          '[DashboardGlobal] Ready (wires: ${circuit.graph.wireMap.length}).',
+        ),
+        CircuitFailure(:final error) => debugPrint('[DashboardGlobal] Failed: $error'),
+      },
+      builder: (_, state) => switch (state) {
+        CircuitBuilding() => const LoadingShell(),
+        CircuitReady() => const DashboardScreen(),
+        final CircuitFailure failure => CircuitErrorView(failure),
+      },
+    ),
+  );
+}
+```
+
+## Run and test
+
+```bash
+cd examples/flutter_analytics_dashboard
+flutter test
+flutter run
+```
+
+[View source on GitHub →](https://github.com/maranix/circuitry/tree/main/examples/flutter_analytics_dashboard)

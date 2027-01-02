@@ -1,0 +1,48 @@
+---
+title: dart_worker_pipeline
+description: A concurrent ETL pipeline covering parallel sources, collect-all AsyncInitializationException rollback, and DisposalException wave reporting.
+sidebar:
+  order: 3
+---
+
+`examples/dart_worker_pipeline` models a batch ETL job whose sink depends on two parallel async sources and a shared worker session.
+
+## DAG shape
+
+- Wave 0: `PipelineConfig` (sync), `WorkerSession` (async, `onDispose: close`)
+- Wave 1: `DataSource#events` and `DataSource#billing` (parallel async, `onDispose: close`), `RecordTransformer` (sync)
+- Wave 2: `BufferedSink` (async, depends on session plus both sources, `onDispose: flushAndClose`)
+- Wave 3: `ProcessBatchAction` (`TriggerWire`)
+
+Because `BufferedSink` depends on both sources and the session, reverse-wave teardown always flushes and closes the sink before closing either source, and closes both sources before closing `WorkerSession`.
+
+## Inspecting the graph
+
+```dart title="examples/dart_worker_pipeline/bin/pipeline.dart"
+final inspection = circuit.inspect();
+stdout.writeln('\nTopological order:');
+for (final key in inspection.topologicalOrder) {
+  stdout.writeln('  - ${key.format()}');
+}
+
+final eventDependents = inspection.dependentsOf(
+  (DataSource, SourceChannel.events),
+  transitive: true,
+);
+stdout.writeln('\nTransitive dependents of DataSource#events:');
+for (final key in eventDependents) {
+  stdout.writeln('  - ${key.format()}');
+}
+```
+
+The test suite checks parallel Wave 1 startup, collect-all `AsyncInitializationException` with `rollbackErrors`, `DisposalException` carrying `WireDisposalError` wave levels, and transitive `dependentsOf` results.
+
+## Run and test
+
+```bash
+cd examples/dart_worker_pipeline
+dart run bin/pipeline.dart
+dart test
+```
+
+[View source on GitHub →](https://github.com/maranix/circuitry/tree/main/examples/dart_worker_pipeline)

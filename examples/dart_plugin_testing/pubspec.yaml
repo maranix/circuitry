@@ -1,0 +1,14 @@
+name: dart_plugin_testing
+description: Multi-region payment processor example demonstrating modular wire composition, fake overrides without codegen, tagged gateways, and static DAG validation errors.
+publish_to: 'none'
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  circuitry:
+    path: ../../packages/circuitry
+
+dev_dependencies:
+  test: ^1.25.0

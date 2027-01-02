@@ -1,0 +1,28 @@
+---
+title: flutter_ecommerce_checkout
+description: A widgets-only storefront that renders its catalog immediately and defers multi-wave checkout initialization until needed.
+sidebar:
+  order: 2
+---
+
+`examples/flutter_ecommerce_checkout` keeps app startup synchronous by splitting storefront and checkout into two separate scopes.
+
+`ShopScope.storefront` contains only synchronous wires (`StoreApiClient#catalog`, `CartStore`, `AddToCartAction`, and `RemoveFromCartAction`), so the catalog appears immediately.
+
+`ShopScope.checkout` mounts inside `CheckoutProviderHost` only when a shopper enters checkout:
+
+- Wave 0 (parallel): `PaymentGateway`, `FraudAnalyzer` (both depending on `StoreApiClient#payments`), and `TaxCalculator`
+- Wave 1: `CheckoutCoordinator` (joining all three Wave 0 services)
+- Action: `PlaceOrderAction` (`TriggerWire`)
+
+Leaving checkout unmounts `CheckoutProviderHost`, closing `CheckoutCoordinator` before Wave 0 services and Wave 0 before `StoreApiClient#payments`. `CartStore` and `StoreApiClient#catalog` stay alive the entire time.
+
+## Run and test
+
+```bash
+cd examples/flutter_ecommerce_checkout
+flutter test
+flutter run
+```
+
+[View source on GitHub →](https://github.com/maranix/circuitry/tree/main/examples/flutter_ecommerce_checkout)

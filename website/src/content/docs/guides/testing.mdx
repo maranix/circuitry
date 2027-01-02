@@ -1,0 +1,102 @@
+---
+title: Testing & Overrides
+description: Test pure Dart and Flutter apps by passing alternate wires to plain builder functions or injecting a test Circuit with CircuitProvider.value.
+---
+
+Because wires are plain Dart lists of stateless recipes, tests swap dependencies by passing alternate arguments. You do not need mocking packages, global service locators, or `build_runner`.
+
+## 1. Pure Dart: parameterize your wire builder
+
+Expose optional override parameters on your wire builder so tests replace only the edges they want to isolate (see [`dart_cli_notes`](/examples/dart/cli-notes/) and [`dart_plugin_testing`](/examples/dart/plugin-testing/)):
+
+```dart title="circuit.dart"
+List<CircuitWire> buildNotesWires({
+  Environment env = .local,
+  String filePath = 'notes.json',
+  AsyncWire<NotesStore>? storeWire,
+}) => [
+  Wire.tag<NotesConfig, Environment>(() => NotesConfig(filePath), tag: env),
+  storeWire ??
+      AsyncWire.takesTagged<NotesConfig, Environment>(env).to<NotesStore>(
+        FileNotesStore.open,
+        onDispose: (store) => store.close(),
+      ),
+  TriggerWire.takes<NotesStore>().to(AddNoteAction.new),
+  TriggerWire.takes<NotesStore>().to(ListNotesAction.new),
+  TriggerWire.takes<NotesStore>().to(ClearNotesAction.new),
+];
+```
+
+Then pass an in-memory store in tests and register `addTearDown(circuit.dispose)`:
+
+```dart title="notes_test.dart"
+import 'package:circuitry/circuitry.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('adds and lists notes in memory', () async {
+    final circuit = await Circuit.build(
+      buildNotesWires(
+        env: .test,
+        storeWire: AsyncWire<NotesStore>(InMemoryNotesStore.open),
+      ),
+    );
+    addTearDown(circuit.dispose);
+
+    await circuit.get<AddNoteAction>()('Ship Starlight docs');
+    final notes = await circuit.get<ListNotesAction>()();
+    expect(notes, hasLength(1));
+  });
+}
+```
+
+## 2. Test DAG validation and rollback directly
+
+Assert exact exception types and fields against `Circuit.build`:
+
+```dart
+await expectLater(
+  () => Circuit.build([
+    Wire.takes<DatabaseService>().to(UserService.new),
+  ]),
+  throwsA(
+    isA<MissingWireException>().having(
+      (e) => e.missingKey,
+      'missingKey',
+      (DatabaseService, null),
+    ),
+  ),
+);
+```
+
+[`dart_worker_pipeline`](/examples/dart/worker-pipeline/) shows tests checking `AsyncInitializationException.rollbackErrors` and `DisposalException.entries`.
+
+## 3. Flutter: inject a test `Circuit` with `CircuitProvider.value`
+
+Mount any screen directly under `CircuitProvider.value`. It skips `CircuitRegistry` and does not dispose the circuit when unmounted, so `addTearDown(circuit.dispose)` stays in charge of cleanup:
+
+```dart title="tasks_screen_test.dart"
+testWidgets('creates a task', (tester) async {
+  final circuit = await Circuit.build([
+    Wire<UserSession>(() => const UserSession(userId: 'u1', email: 'a@b.com')),
+    AsyncWire.takes<UserSession>().to(FakeTaskRepository.open),
+    TriggerWire.takes<TaskRepository>().to(CreateTaskAction.new),
+  ]);
+  addTearDown(circuit.dispose);
+
+  await tester.pumpWidget(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: CircuitProvider.value(
+        value: circuit,
+        child: const TasksScreen(),
+      ),
+    ),
+  );
+  // Interact and assert...
+});
+```
+
+## 4. Check `CircuitErrorView` and same-tag shadowing
+
+Pass failing `AsyncWire`s into `CircuitProvider` and pump frames to confirm `find.byType(CircuitErrorView)` renders the failing keys in debug tests. To test shadowing, nest a second `CircuitProvider(tag: DashboardScope.tenant)` inside an outer one using the same tag and assert the inner state wins during `CircuitBuilding` and `CircuitFailure` (as tested in [`flutter_analytics_dashboard`](/examples/flutter/analytics-dashboard/)).

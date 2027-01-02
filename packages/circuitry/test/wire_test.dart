@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:circuitry/circuitry.dart';
 import 'package:test/test.dart';
 
@@ -48,6 +50,29 @@ final class SendEmailAction implements CircuitAction {
   SendEmailAction(this.db, this.auth);
 
   Future<bool> call(String recipient, {String? subject}) async => true;
+}
+
+final class DuplicateDepConsumer(
+  final DatabaseService first,
+  final DatabaseService second,
+);
+
+abstract interface class ServiceBase {
+  String get id;
+}
+
+final class ConcreteService(final DatabaseService db) implements ServiceBase {
+  @override
+  String get id => db.path;
+}
+
+abstract interface class BaseAction implements CircuitAction {
+  String call();
+}
+
+final class ConcreteAction(final DatabaseService db) implements BaseAction {
+  @override
+  String call() => db.path;
 }
 
 void main() {
@@ -159,6 +184,83 @@ void main() {
       expect(wire.key, equals((UserService, Role.admin)));
       expect(wire.dependencies, equals([(DatabaseService, null)]));
     });
+
+    test('deduplicates identical dependencies while preserving distinct tagged keys', () async {
+      final duplicateWire = Wire.takes<DatabaseService>()
+          .takes<DatabaseService>()
+          .to((deps) => DuplicateDepConsumer(deps.$1, deps.$2));
+
+      expect(duplicateWire.dependencies, equals([(DatabaseService, null)]));
+
+      final dupCircuit = await Circuit.build([
+        Wire(() => DatabaseService('dup.db')),
+        duplicateWire,
+      ]);
+      addTearDown(dupCircuit.dispose);
+
+      final dupConsumer = dupCircuit.get<DuplicateDepConsumer>();
+      expect(identical(dupConsumer.first, dupConsumer.second), isTrue);
+      expect(dupConsumer.first.path, equals('dup.db'));
+
+      final distinctWire = Wire.takes<DatabaseService>()
+          .takesTagged<DatabaseService, Environment>(Environment.prod)
+          .to((deps) => DuplicateDepConsumer(deps.$1, deps.$2));
+
+      expect(
+        distinctWire.dependencies,
+        equals([(DatabaseService, null), (DatabaseService, Environment.prod)]),
+      );
+
+      final distinctCircuit = await Circuit.build([
+        Wire(() => DatabaseService('default.db')),
+        Wire.tag(() => DatabaseService('prod.db'), tag: Environment.prod),
+        distinctWire,
+      ]);
+      addTearDown(distinctCircuit.dispose);
+
+      final distinctConsumer = distinctCircuit.get<DuplicateDepConsumer>();
+      expect(distinctConsumer.first.path, equals('default.db'));
+      expect(distinctConsumer.second.path, equals('prod.db'));
+      expect(
+        identical(distinctConsumer.first, distinctConsumer.second),
+        isFalse,
+      );
+    });
+
+    test('supports narrowed single explicit type argument on .to<Base> across builders', () async {
+      final syncWire = Wire.takes<DatabaseService>().to<ServiceBase>(
+        ConcreteService.new,
+      );
+      final asyncWire = AsyncWire.takes<DatabaseService>().to<ServiceBase>(
+        (db) async => ConcreteService(db),
+      );
+      final triggerWire = TriggerWire.takes<DatabaseService>().to<BaseAction>(
+        ConcreteAction.new,
+      );
+
+      expect(syncWire, isA<Wire<ServiceBase>>());
+      expect(syncWire.key, equals((ServiceBase, null)));
+      expect(asyncWire, isA<AsyncWire<ServiceBase>>());
+      expect(asyncWire.key, equals((ServiceBase, null)));
+      expect(triggerWire, isA<TriggerWire<BaseAction>>());
+      expect(triggerWire.key, equals((BaseAction, null)));
+
+      final syncCircuit = await Circuit.build([
+        Wire(() => DatabaseService('sync.db')),
+        syncWire,
+        triggerWire,
+      ]);
+      addTearDown(syncCircuit.dispose);
+      expect(syncCircuit.get<ServiceBase>().id, equals('sync.db'));
+      expect(syncCircuit.get<BaseAction>()(), equals('sync.db'));
+
+      final asyncCircuit = await Circuit.build([
+        Wire(() => DatabaseService('async.db')),
+        asyncWire,
+      ]);
+      addTearDown(asyncCircuit.dispose);
+      expect(asyncCircuit.get<ServiceBase>().id, equals('async.db'));
+    });
   });
 
   group('AsyncWireBuilder Accumulator Chaining', () {
@@ -224,14 +326,42 @@ void main() {
       await wire.disposeInstance(db);
       expect(disposed, isTrue);
 
-      // Disposing non-matching instance does not invoke callback
+      // Disposing null or non-matching instance does not invoke callback
       var otherDisposed = false;
       final otherWire = Wire(
         () => DatabaseService(),
         onDispose: (_) => otherDisposed = true,
       );
+      await otherWire.disposeInstance(null);
       await otherWire.disposeInstance('not a database service');
       expect(otherDisposed, isFalse);
+
+      // Nullable T invokes onDispose(null) and ignores wrong types
+      final nullableCalls = <DatabaseService?>[];
+      final nullableWire = Wire<DatabaseService?>(
+        () => null,
+        onDispose: nullableCalls.add,
+      );
+      await nullableWire.disposeInstance(null);
+      await nullableWire.disposeInstance('not a database service');
+      expect(nullableCalls, equals([null]));
+
+      // Async onDispose returns awaited Future<void>
+      final completer = Completer<void>();
+      var asyncCompleted = false;
+      final asyncDisposerWire = Wire(
+        () => DatabaseService(),
+        onDispose: (_) async {
+          await completer.future;
+          asyncCompleted = true;
+        },
+      );
+      final disposeResult = asyncDisposerWire.disposeInstance(db);
+      expect(disposeResult, isA<Future<void>>());
+      expect(asyncCompleted, isFalse);
+      completer.complete();
+      await disposeResult;
+      expect(asyncCompleted, isTrue);
     });
 
     test('invokes onDispose with typed instance for AsyncWire', () async {
@@ -246,6 +376,43 @@ void main() {
       final db = DatabaseService();
       await wire.disposeInstance(db);
       expect(disposed, isTrue);
+
+      // Disposing null or non-matching instance does not invoke callback
+      var otherDisposed = false;
+      final otherWire = AsyncWire(
+        () async => DatabaseService(),
+        onDispose: (_) => otherDisposed = true,
+      );
+      await otherWire.disposeInstance(null);
+      await otherWire.disposeInstance('not a database service');
+      expect(otherDisposed, isFalse);
+
+      // Nullable T invokes onDispose(null) and ignores wrong types
+      final nullableCalls = <DatabaseService?>[];
+      final nullableWire = AsyncWire<DatabaseService?>(
+        () async => null,
+        onDispose: nullableCalls.add,
+      );
+      await nullableWire.disposeInstance(null);
+      await nullableWire.disposeInstance('not a database service');
+      expect(nullableCalls, equals([null]));
+
+      // Async onDispose returns awaited Future<void>
+      final completer = Completer<void>();
+      var asyncCompleted = false;
+      final asyncDisposerWire = AsyncWire(
+        () async => DatabaseService(),
+        onDispose: (_) async {
+          await completer.future;
+          asyncCompleted = true;
+        },
+      );
+      final disposeResult = asyncDisposerWire.disposeInstance(db);
+      expect(disposeResult, isA<Future<void>>());
+      expect(asyncCompleted, isFalse);
+      completer.complete();
+      await disposeResult;
+      expect(asyncCompleted, isTrue);
     });
   });
 

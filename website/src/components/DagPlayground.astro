@@ -1,0 +1,1201 @@
+---
+interface Props {
+  title?: string;
+  compact?: boolean;
+}
+
+const { title = 'Interactive DAG simulator', compact = false } = Astro.props;
+---
+
+<section
+  class:list={['dag-shell', 'not-content', { 'dag-shell--compact': compact }]}
+  data-dag-playground
+  aria-label={title}
+>
+  <header class="dag-header">
+    <div class="dag-title-group">
+      <h2 class="dag-title">{title}</h2>
+      <p class="dag-kicker">4 waves · 8 wires · 10 edges</p>
+    </div>
+
+    <div class="dag-controls" role="toolbar" aria-label="Graph simulation controls">
+      <button type="button" class="dag-btn dag-btn--primary" data-dag-action="build">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <polygon points="5 3 19 12 5 21 5 3"></polygon>
+        </svg>
+        Build waves
+      </button>
+      <button type="button" class="dag-btn" data-dag-action="fail">Fail Wave 1</button>
+      <button type="button" class="dag-btn" data-dag-action="dispose">Dispose</button>
+      <button
+        type="button"
+        class="dag-btn"
+        data-dag-action="toggle-motion"
+        data-motion-state="running"
+      >
+        Pause pulse
+      </button>
+      <button type="button" class="dag-btn dag-btn--ghost" data-dag-action="reset">Reset</button>
+    </div>
+  </header>
+
+  <div class="dag-legend" aria-label="Wire legend">
+    <span class="dag-legend-item dag-legend-item--sync"><i aria-hidden="true"></i> Sync (Wire)</span>
+    <span class="dag-legend-item dag-legend-item--async"><i aria-hidden="true"></i> Async (AsyncWire)</span>
+    <span class="dag-legend-item dag-legend-item--action"><i aria-hidden="true"></i> Action (TriggerWire)</span>
+    <span class="dag-legend-item dag-legend-item--tagged"><i aria-hidden="true"></i> Tagged</span>
+    <span class="dag-legend-sep" aria-hidden="true"></span>
+    <span class="dag-legend-item dag-legend-item--up"><i aria-hidden="true"></i> Upstream</span>
+    <span class="dag-legend-item dag-legend-item--down"><i aria-hidden="true"></i> Downstream</span>
+  </div>
+
+  <div class="dag-stage" data-dag-stage>
+    <svg class="dag-edges" data-dag-edges aria-hidden="true"></svg>
+
+    <div class="dag-columns">
+      <div class="dag-wave" data-wave="0">
+        <div class="dag-wave-label">
+          <span>Wave 0</span>
+          <small>Roots</small>
+        </div>
+
+        <button type="button" class="dag-node dag-node--tagged" data-node-id="config" aria-pressed="false">
+          <span class="dag-node-top">
+            <span class="dag-node-kind"><i aria-hidden="true"></i>Tagged</span>
+            <span class="dag-node-status" data-status-badge="config">Idle</span>
+          </span>
+          <span class="dag-node-name">DatabaseConfig</span>
+          <span class="dag-node-meta">Environment.prod</span>
+        </button>
+
+        <button type="button" class="dag-node dag-node--sync" data-node-id="logger" aria-pressed="false">
+          <span class="dag-node-top">
+            <span class="dag-node-kind"><i aria-hidden="true"></i>Sync</span>
+            <span class="dag-node-status" data-status-badge="logger">Lazy</span>
+          </span>
+          <span class="dag-node-name">Logger</span>
+          <span class="dag-node-meta">Wire(Logger.new)</span>
+        </button>
+      </div>
+
+      <div class="dag-wave" data-wave="1">
+        <div class="dag-wave-label">
+          <span>Wave 1</span>
+          <small>Parallel async</small>
+        </div>
+
+        <button type="button" class="dag-node dag-node--async" data-node-id="database" aria-pressed="false">
+          <span class="dag-node-top">
+            <span class="dag-node-kind"><i aria-hidden="true"></i>Async</span>
+            <span class="dag-node-status" data-status-badge="database">Pending</span>
+          </span>
+          <span class="dag-node-name">DatabaseService</span>
+          <span class="dag-node-meta">onDispose: close()</span>
+        </button>
+
+        <button type="button" class="dag-node dag-node--async" data-node-id="cache" aria-pressed="false">
+          <span class="dag-node-top">
+            <span class="dag-node-kind"><i aria-hidden="true"></i>Async</span>
+            <span class="dag-node-status" data-status-badge="cache">Pending</span>
+          </span>
+          <span class="dag-node-name">CacheClient</span>
+          <span class="dag-node-meta">onDispose: disconnect()</span>
+        </button>
+      </div>
+
+      <div class="dag-wave" data-wave="2">
+        <div class="dag-wave-label">
+          <span>Wave 2</span>
+          <small>Services</small>
+        </div>
+
+        <button type="button" class="dag-node dag-node--sync" data-node-id="users" aria-pressed="false">
+          <span class="dag-node-top">
+            <span class="dag-node-kind"><i aria-hidden="true"></i>Sync</span>
+            <span class="dag-node-status" data-status-badge="users">Lazy</span>
+          </span>
+          <span class="dag-node-name">UserService</span>
+          <span class="dag-node-meta">.takes&lt;DatabaseService&gt;()</span>
+        </button>
+
+        <button type="button" class="dag-node dag-node--sync" data-node-id="orders" aria-pressed="false">
+          <span class="dag-node-top">
+            <span class="dag-node-kind"><i aria-hidden="true"></i>Sync</span>
+            <span class="dag-node-status" data-status-badge="orders">Lazy</span>
+          </span>
+          <span class="dag-node-name">OrderRepository</span>
+          <span class="dag-node-meta">db + cache + logger</span>
+        </button>
+      </div>
+
+      <div class="dag-wave" data-wave="3">
+        <div class="dag-wave-label">
+          <span>Wave 3</span>
+          <small>Actions</small>
+        </div>
+
+        <button type="button" class="dag-node dag-node--action" data-node-id="email" aria-pressed="false">
+          <span class="dag-node-top">
+            <span class="dag-node-kind"><i aria-hidden="true"></i>Action</span>
+            <span class="dag-node-status" data-status-badge="email">Lazy</span>
+          </span>
+          <span class="dag-node-name">SendEmailAction</span>
+          <span class="dag-node-meta">TriggerWire singleton</span>
+        </button>
+
+        <button type="button" class="dag-node dag-node--action" data-node-id="checkout" aria-pressed="false">
+          <span class="dag-node-top">
+            <span class="dag-node-kind"><i aria-hidden="true"></i>Action</span>
+            <span class="dag-node-status" data-status-badge="checkout">Lazy</span>
+          </span>
+          <span class="dag-node-name">CreateOrderAction</span>
+          <span class="dag-node-meta">TriggerWire singleton</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dag-status-bar" aria-live="polite" data-dag-status>
+    Click any node to trace upstream dependencies and downstream dependents, or run a simulation above.
+  </div>
+
+  <div class="dag-inspector" data-dag-inspector>
+    <div class="dag-inspector-meta">
+      <div class="dag-inspector-heading">
+        <span class="dag-inspector-eyebrow" data-insp-kind>AsyncWire (eager wave)</span>
+        <h3 data-insp-name>DatabaseService</h3>
+      </div>
+      <dl class="dag-inspector-grid">
+        <div>
+          <dt>WireKey</dt>
+          <dd><code data-insp-key>(DatabaseService, null)</code></dd>
+        </div>
+        <div>
+          <dt>Wave</dt>
+          <dd><code data-insp-wave>Wave 1 (parallel async)</code></dd>
+        </div>
+        <div>
+          <dt>Upstream deps</dt>
+          <dd data-insp-deps>DatabaseConfig#prod, Logger</dd>
+        </div>
+        <div>
+          <dt>Downstream</dt>
+          <dd data-insp-dependents>UserService, OrderRepository, SendEmailAction, CreateOrderAction</dd>
+        </div>
+      </dl>
+    </div>
+    <pre class="dag-inspector-code"><code data-insp-code>AsyncWire.takesTagged&lt;DatabaseConfig, Environment&gt;(.prod)
+    .takes&lt;Logger&gt;()
+    .to(
+      (deps) =&gt; DatabaseService.open(deps.$1, deps.$2),
+      onDispose: (db) =&gt; db.close(),
+    )</code></pre>
+  </div>
+
+  <details class="dag-table-alt">
+    <summary>Text table of waves and dependencies</summary>
+    <div class="circuitry-table-wrap" tabindex="0" role="region" aria-label="Example DAG node table">
+      <table>
+        <caption>Topological waves and dependencies shown in the interactive DAG</caption>
+        <thead>
+          <tr>
+            <th scope="col">Wave</th>
+            <th scope="col">Node</th>
+            <th scope="col">Wire Type</th>
+            <th scope="col">Dependencies</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">0</th><td>DatabaseConfig (Environment.prod)</td><td>Wire.tag</td><td>None</td></tr>
+          <tr><th scope="row">0</th><td>Logger</td><td>Wire</td><td>None</td></tr>
+          <tr><th scope="row">1</th><td>DatabaseService</td><td>AsyncWire</td><td>DatabaseConfig#prod, Logger</td></tr>
+          <tr><th scope="row">1</th><td>CacheClient</td><td>AsyncWire</td><td>DatabaseConfig#prod</td></tr>
+          <tr><th scope="row">2</th><td>UserService</td><td>Wire</td><td>DatabaseService</td></tr>
+          <tr><th scope="row">2</th><td>OrderRepository</td><td>Wire</td><td>DatabaseService, CacheClient, Logger</td></tr>
+          <tr><th scope="row">3</th><td>SendEmailAction</td><td>TriggerWire</td><td>UserService</td></tr>
+          <tr><th scope="row">3</th><td>CreateOrderAction</td><td>TriggerWire</td><td>UserService, OrderRepository</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+
+<style>
+  .dag-shell {
+    container: dag / inline-size;
+    margin-block: 0;
+    padding: 1.35rem;
+    border-radius: var(--c-radius-lg);
+    border: 1px solid var(--c-border);
+    background: var(--c-surface);
+  }
+
+  .dag-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem 1.25rem;
+    padding-block-end: 0.95rem;
+    border-block-end: 1px solid var(--c-border);
+  }
+
+  .dag-title-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.75rem;
+  }
+
+  .dag-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--c-ink);
+  }
+
+  .dag-kicker {
+    margin: 0;
+    font-family: var(--sl-font-mono);
+    font-size: 0.74rem;
+    color: var(--c-ink-muted);
+  }
+
+  .dag-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .dag-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.36rem;
+    min-block-size: 2rem;
+    padding: 0.28rem 0.7rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--c-border-strong);
+    background: var(--c-bg);
+    color: var(--c-ink);
+    font-family: var(--sl-font);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+  }
+
+  .dag-btn:hover:not(:disabled) {
+    border-color: var(--c-ink);
+  }
+
+  .dag-btn--primary {
+    background: var(--c-btn-bg);
+    color: var(--c-btn-fg);
+    border-color: var(--c-btn-bg);
+  }
+
+  .dag-btn--primary:hover:not(:disabled) {
+    background: var(--c-btn-bg-hover);
+    border-color: var(--c-btn-bg-hover);
+  }
+
+  .dag-btn--ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--c-ink-muted);
+  }
+
+  .dag-btn--ghost:hover:not(:disabled) {
+    color: var(--c-ink);
+    border-color: var(--c-border);
+  }
+
+  .dag-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 1.1rem;
+    padding-block: 0.7rem;
+    font-size: 0.74rem;
+    color: var(--c-ink-muted);
+  }
+
+  .dag-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+  }
+
+  .dag-legend-item i {
+    inline-size: 0.48rem;
+    block-size: 0.48rem;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .dag-legend-sep {
+    inline-size: 1px;
+    block-size: 0.8rem;
+    background: var(--c-border-strong);
+  }
+
+  .dag-legend-item--sync i,
+  .dag-legend-item--up i {
+    background: var(--c-sig-up);
+  }
+  .dag-legend-item--async i {
+    background: var(--c-sig-async);
+  }
+  .dag-legend-item--action i {
+    background: var(--c-sig-action);
+  }
+  .dag-legend-item--tagged i,
+  .dag-legend-item--down i {
+    background: var(--c-sig-down);
+  }
+
+  .dag-stage {
+    position: relative;
+    overflow-x: auto;
+    padding: 0.9rem 0.5rem;
+    border-radius: var(--c-radius-md);
+    border: 1px solid var(--c-border);
+    background: var(--c-bg);
+  }
+
+  .dag-edges {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .dag-columns {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(170px, 1fr));
+    gap: 1.5rem 3.5rem;
+    padding: 0.25rem 0.75rem;
+    min-inline-size: 840px;
+  }
+
+  .dag-wave {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .dag-wave-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-block-end: 0.4rem;
+    border-block-end: 1px solid var(--c-border);
+    font-size: 0.74rem;
+    font-weight: 500;
+    color: var(--c-ink);
+  }
+
+  .dag-wave-label small {
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: var(--c-ink-muted);
+  }
+
+  .dag-node {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.24rem;
+    text-align: start;
+    padding: 0.68rem 0.82rem;
+    border-radius: 0.55rem;
+    border: 1px solid var(--c-border-strong);
+    background: var(--c-bg);
+    color: var(--c-ink);
+    cursor: pointer;
+    transition: opacity 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+  }
+
+  .dag-node:hover {
+    border-color: var(--c-ink);
+  }
+
+  .dag-node-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .dag-node-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.34rem;
+    font-size: 0.68rem;
+    font-weight: 500;
+    color: var(--c-ink-muted);
+  }
+
+  .dag-node-kind i {
+    inline-size: 0.44rem;
+    block-size: 0.44rem;
+    border-radius: 50%;
+    background: var(--c-ink-muted);
+  }
+
+  .dag-node--sync .dag-node-kind i {
+    background: var(--c-sig-up);
+  }
+  .dag-node--async .dag-node-kind i {
+    background: var(--c-sig-async);
+  }
+  .dag-node--action .dag-node-kind i {
+    background: var(--c-sig-action);
+  }
+  .dag-node--tagged .dag-node-kind i {
+    background: var(--c-sig-down);
+  }
+
+  .dag-node-status {
+    padding: 0.06rem 0.4rem;
+    border-radius: 999px;
+    border: 1px solid var(--c-border);
+    font-family: var(--sl-font-mono);
+    font-size: 0.62rem;
+    color: var(--c-ink-muted);
+    background: var(--c-surface);
+  }
+
+  .dag-node-name {
+    font-family: var(--sl-font-mono);
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--c-ink);
+    line-height: 1.3;
+  }
+
+  .dag-node-meta {
+    font-family: var(--sl-font-mono);
+    font-size: 0.67rem;
+    color: var(--c-ink-muted);
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dag-node[data-rel='selected'] {
+    border-color: var(--c-ink);
+    box-shadow: 0 0 0 1px var(--c-ink);
+    background: var(--c-surface);
+  }
+
+  .dag-node[data-rel='upstream'] {
+    border-color: var(--c-sig-up);
+  }
+
+  .dag-node[data-rel='downstream'] {
+    border-color: var(--c-sig-down);
+  }
+
+  .dag-node[data-rel='dimmed'] {
+    opacity: 0.34;
+  }
+
+  .dag-node[data-sim='building'] {
+    border-color: var(--c-sig-async);
+  }
+  .dag-node[data-sim='building'] .dag-node-status {
+    border-color: var(--c-sig-async);
+    color: var(--c-sig-async);
+    background: var(--c-sig-async-bg);
+  }
+
+  .dag-node[data-sim='ready'] .dag-node-status {
+    border-color: var(--c-sig-action);
+    color: var(--c-sig-action);
+    background: var(--c-sig-action-bg);
+  }
+
+  .dag-node[data-sim='failed'] {
+    border-color: var(--c-sig-error);
+  }
+  .dag-node[data-sim='failed'] .dag-node-status {
+    border-color: var(--c-sig-error);
+    color: var(--c-sig-error);
+    background: var(--c-sig-error-bg);
+  }
+
+  .dag-node[data-sim='rolled-back'] .dag-node-status,
+  .dag-node[data-sim='disposed'] .dag-node-status {
+    border-color: var(--c-sig-down);
+    color: var(--c-sig-down);
+    background: var(--c-sig-down-bg);
+  }
+
+  :global(.dag-edge-path) {
+    fill: none;
+    stroke: var(--c-sig-edge);
+    stroke-width: 1.4;
+    stroke-opacity: 0.45;
+    stroke-linecap: round;
+    transition: stroke 0.18s ease, stroke-opacity 0.18s ease, stroke-width 0.18s ease;
+  }
+
+  :global(.dag-edge-dot) {
+    fill: var(--c-sig-edge);
+    opacity: 0.5;
+    transition: fill 0.18s ease, opacity 0.18s ease;
+  }
+
+  :global(.dag-edge-path[data-edge-state='upstream']) {
+    stroke: var(--c-sig-up);
+    stroke-opacity: 1;
+    stroke-width: 2;
+  }
+  :global(.dag-edge-dot[data-edge-state='upstream']) {
+    fill: var(--c-sig-up);
+    opacity: 1;
+  }
+
+  :global(.dag-edge-path[data-edge-state='downstream']) {
+    stroke: var(--c-sig-down);
+    stroke-opacity: 1;
+    stroke-width: 2;
+  }
+  :global(.dag-edge-dot[data-edge-state='downstream']) {
+    fill: var(--c-sig-down);
+    opacity: 1;
+  }
+
+  :global(.dag-edge-path[data-edge-state='dimmed']) {
+    stroke-opacity: 0.14;
+  }
+  :global(.dag-edge-dot[data-edge-state='dimmed']) {
+    opacity: 0.14;
+  }
+
+  :global(.dag-edge-path[data-edge-state='active']) {
+    stroke: var(--c-sig-action);
+    stroke-opacity: 1;
+    stroke-width: 2;
+  }
+  :global(.dag-edge-dot[data-edge-state='active']) {
+    fill: var(--c-sig-action);
+    opacity: 1;
+  }
+
+  :global(.dag-edge-path[data-edge-state='error']) {
+    stroke: var(--c-sig-error);
+    stroke-opacity: 1;
+    stroke-width: 2;
+  }
+  :global(.dag-edge-dot[data-edge-state='error']) {
+    fill: var(--c-sig-error);
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dag-shell:not([data-motion='paused']) :global(.dag-edge-path[data-edge-state='upstream']),
+    .dag-shell:not([data-motion='paused']) :global(.dag-edge-path[data-edge-state='downstream']),
+    .dag-shell:not([data-motion='paused']) :global(.dag-edge-path[data-edge-state='active']) {
+      stroke-dasharray: 5 5;
+      animation: dag-trace-flow 1.3s linear infinite;
+    }
+  }
+
+  @keyframes dag-trace-flow {
+    to {
+      stroke-dashoffset: -20;
+    }
+  }
+
+  .dag-status-bar {
+    margin-block-start: 0.7rem;
+    padding: 0.5rem 0.8rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--c-border);
+    background: var(--c-bg);
+    font-size: 0.8rem;
+    color: var(--c-ink-secondary);
+  }
+
+  .dag-status-bar :global(code) {
+    font-family: var(--sl-font-mono);
+    font-size: 0.88em;
+    color: var(--c-ink);
+  }
+
+  .dag-inspector {
+    margin-block-start: 0.7rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 1rem;
+    padding: 1rem;
+    border-radius: var(--c-radius-md);
+    border: 1px solid var(--c-border);
+    background: var(--c-bg);
+    align-items: center;
+  }
+
+  @container dag (inline-size < 740px) {
+    .dag-inspector {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .dag-inspector-eyebrow {
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: var(--c-ink-muted);
+  }
+
+  .dag-inspector-heading h3 {
+    margin: 0.12rem 0 0.65rem;
+    font-family: var(--sl-font-mono);
+    font-size: 1rem;
+    font-weight: 500;
+    color: var(--c-ink);
+  }
+
+  .dag-inspector-grid {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem 1rem;
+    font-size: 0.8rem;
+  }
+
+  @container dag (inline-size < 460px) {
+    .dag-inspector-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .dag-inspector-grid dt {
+    color: var(--c-ink-muted);
+    font-size: 0.7rem;
+    font-weight: 500;
+    margin: 0;
+  }
+
+  .dag-inspector-grid dd {
+    margin: 0.12rem 0 0;
+    color: var(--c-ink-secondary);
+    line-height: 1.38;
+  }
+
+  .dag-inspector-grid code {
+    font-family: var(--sl-font-mono);
+    font-size: 0.76rem;
+    color: var(--c-ink);
+  }
+
+  .dag-inspector-code {
+    margin: 0;
+    padding: 0.9rem 1rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--c-border);
+    background: var(--c-surface-code);
+    color: var(--c-ink);
+    font-family: var(--sl-font-mono);
+    font-size: 0.76rem;
+    line-height: 1.62;
+    overflow-x: auto;
+  }
+
+  .dag-table-alt {
+    margin-block-start: 0.65rem;
+    font-size: 0.82rem;
+  }
+
+  .dag-table-alt summary {
+    cursor: pointer;
+    color: var(--c-ink-muted);
+    font-size: 0.76rem;
+  }
+
+  @media (forced-colors: active) {
+    .dag-node[data-rel='selected'] {
+      outline: 3px solid Highlight;
+    }
+    .dag-edge-path {
+      stroke: CanvasText;
+    }
+  }
+</style>
+
+<script>
+  interface NodeMeta {
+    id: string;
+    name: string;
+    kind: string;
+    key: string;
+    wave: number;
+    waveLabel: string;
+    deps: string[];
+    defaultStatus: string;
+    code: string;
+  }
+
+  const NODES: Record<string, NodeMeta> = {
+    config: {
+      id: 'config',
+      name: 'DatabaseConfig',
+      kind: 'Wire.tag (enum-tagged root)',
+      key: '(DatabaseConfig, Environment.prod)',
+      wave: 0,
+      waveLabel: 'Wave 0 (root)',
+      deps: [],
+      defaultStatus: 'Idle',
+      code: `Wire.tag<DatabaseConfig, Environment>(\n  () => const DatabaseConfig('app.db'),\n  tag: .prod,\n)`,
+    },
+    logger: {
+      id: 'logger',
+      name: 'Logger',
+      kind: 'Wire (lazy sync root)',
+      key: '(Logger, null)',
+      wave: 0,
+      waveLabel: 'Wave 0 (root)',
+      deps: [],
+      defaultStatus: 'Lazy',
+      code: `Wire(Logger.new)`,
+    },
+    database: {
+      id: 'database',
+      name: 'DatabaseService',
+      kind: 'AsyncWire (eager wave)',
+      key: '(DatabaseService, null)',
+      wave: 1,
+      waveLabel: 'Wave 1 (parallel async)',
+      deps: ['config', 'logger'],
+      defaultStatus: 'Pending',
+      code: `AsyncWire.takesTagged<DatabaseConfig, Environment>(.prod)\n    .takes<Logger>()\n    .to(\n      (deps) => DatabaseService.open(deps.$1, deps.$2),\n      onDispose: (db) => db.close(),\n    )`,
+    },
+    cache: {
+      id: 'cache',
+      name: 'CacheClient',
+      kind: 'AsyncWire (eager wave)',
+      key: '(CacheClient, null)',
+      wave: 1,
+      waveLabel: 'Wave 1 (parallel async)',
+      deps: ['config'],
+      defaultStatus: 'Pending',
+      code: `AsyncWire.takesTagged<DatabaseConfig, Environment>(.prod).to(\n  CacheClient.connect,\n  onDispose: (cache) => cache.disconnect(),\n)`,
+    },
+    users: {
+      id: 'users',
+      name: 'UserService',
+      kind: 'Wire (lazy sync)',
+      key: '(UserService, null)',
+      wave: 2,
+      waveLabel: 'Wave 2 (service)',
+      deps: ['database'],
+      defaultStatus: 'Lazy',
+      code: `Wire.takes<DatabaseService>().to(UserService.new)`,
+    },
+    orders: {
+      id: 'orders',
+      name: 'OrderRepository',
+      kind: 'Wire (lazy sync)',
+      key: '(OrderRepository, null)',
+      wave: 2,
+      waveLabel: 'Wave 2 (service)',
+      deps: ['database', 'cache', 'logger'],
+      defaultStatus: 'Lazy',
+      code: `Wire.takes<DatabaseService>()\n    .takes<CacheClient>()\n    .takes<Logger>()\n    .to((deps) => OrderRepository(deps.$1.$1, deps.$1.$2, deps.$2))`,
+    },
+    email: {
+      id: 'email',
+      name: 'SendEmailAction',
+      kind: 'TriggerWire (action singleton)',
+      key: '(SendEmailAction, null)',
+      wave: 3,
+      waveLabel: 'Wave 3 (lazy action)',
+      deps: ['users'],
+      defaultStatus: 'Lazy',
+      code: `TriggerWire.takes<UserService>().to(SendEmailAction.new)`,
+    },
+    checkout: {
+      id: 'checkout',
+      name: 'CreateOrderAction',
+      kind: 'TriggerWire (action singleton)',
+      key: '(CreateOrderAction, null)',
+      wave: 3,
+      waveLabel: 'Wave 3 (lazy action)',
+      deps: ['users', 'orders'],
+      defaultStatus: 'Lazy',
+      code: `TriggerWire.takes<UserService>()\n    .takes<OrderRepository>()\n    .to((deps) => CreateOrderAction(deps.$1, deps.$2))`,
+    },
+  };
+
+  const EDGES: Array<[string, string]> = Object.values(NODES).flatMap((node) =>
+    node.deps.map((dep): [string, string] => [dep, node.id]),
+  );
+
+  function collectUpstream(id: string, acc = new Set<string>()): Set<string> {
+    for (const dep of NODES[id]?.deps ?? []) {
+      if (!acc.has(dep)) {
+        acc.add(dep);
+        collectUpstream(dep, acc);
+      }
+    }
+    return acc;
+  }
+
+  function collectDownstream(id: string, acc = new Set<string>()): Set<string> {
+    for (const [from, to] of EDGES) {
+      if (from === id && !acc.has(to)) {
+        acc.add(to);
+        collectDownstream(to, acc);
+      }
+    }
+    return acc;
+  }
+
+  function initDag(root: HTMLElement) {
+    const stage = root.querySelector<HTMLElement>('[data-dag-stage]');
+    const svg = root.querySelector<SVGSVGElement>('[data-dag-edges]');
+    const statusEl = root.querySelector<HTMLElement>('[data-dag-status]');
+    const nodeButtons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-node-id]'));
+    const edgePaths = new Map<string, SVGPathElement>();
+    const edgeDots = new Map<string, [SVGCircleElement, SVGCircleElement]>();
+    const timers: number[] = [];
+
+    let selectedId: string | null = 'database';
+    let isBuilt = false;
+
+    if (!stage || !svg || !statusEl) return;
+
+    const clearTimers = () => {
+      while (timers.length > 0) {
+        const id = timers.pop();
+        if (id !== undefined) window.clearTimeout(id);
+      }
+    };
+
+    const setStatusText = (html: string) => {
+      statusEl.innerHTML = html;
+    };
+
+    const setBadge = (nodeId: string, label: string, simState: string | null) => {
+      const btn = root.querySelector<HTMLButtonElement>(`[data-node-id="${nodeId}"]`);
+      const badge = root.querySelector<HTMLElement>(`[data-status-badge="${nodeId}"]`);
+      if (badge) badge.textContent = label;
+      if (btn) {
+        if (simState) btn.dataset.sim = simState;
+        else delete btn.dataset.sim;
+      }
+    };
+
+    const resetStatuses = () => {
+      isBuilt = false;
+      for (const node of Object.values(NODES)) {
+        setBadge(node.id, node.defaultStatus, null);
+      }
+    };
+
+    const renderEdges = () => {
+      const stageRect = stage.getBoundingClientRect();
+      const scrollLeft = stage.scrollLeft;
+      const scrollTop = stage.scrollTop;
+      const w = Math.max(stage.scrollWidth, 1);
+      const h = Math.max(stage.scrollHeight, 1);
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      svg.style.inlineSize = `${w}px`;
+      svg.style.blockSize = `${h}px`;
+
+      for (const [from, to] of EDGES) {
+        const key = `${from}->${to}`;
+        const fromEl = root.querySelector<HTMLElement>(`[data-node-id="${from}"]`);
+        const toEl = root.querySelector<HTMLElement>(`[data-node-id="${to}"]`);
+        if (!fromEl || !toEl) continue;
+
+        const r1 = fromEl.getBoundingClientRect();
+        const r2 = toEl.getBoundingClientRect();
+        const x1 = r1.right - stageRect.left + scrollLeft;
+        const y1 = r1.top + r1.height / 2 - stageRect.top + scrollTop;
+        const x2 = r2.left - stageRect.left + scrollLeft;
+        const y2 = r2.top + r2.height / 2 - stageRect.top + scrollTop;
+
+        const span = Math.max(0, x2 - x1);
+        const cpOffset = Math.min(span * 0.5, 96);
+        const d = `M ${x1} ${y1} C ${x1 + cpOffset} ${y1}, ${x2 - cpOffset} ${y2}, ${x2} ${y2}`;
+
+        let path = edgePaths.get(key);
+        if (!path) {
+          path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.classList.add('dag-edge-path');
+          path.dataset.edgeKey = key;
+          svg.appendChild(path);
+          edgePaths.set(key, path);
+        }
+        path.setAttribute('d', d);
+
+        let dots = edgeDots.get(key);
+        if (!dots) {
+          const c1 = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          const c2 = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          c1.classList.add('dag-edge-dot');
+          c2.classList.add('dag-edge-dot');
+          c1.setAttribute('r', '2.5');
+          c2.setAttribute('r', '2.5');
+          svg.appendChild(c1);
+          svg.appendChild(c2);
+          dots = [c1, c2];
+          edgeDots.set(key, dots);
+        }
+        dots[0].setAttribute('cx', String(x1));
+        dots[0].setAttribute('cy', String(y1));
+        dots[1].setAttribute('cx', String(x2));
+        dots[1].setAttribute('cy', String(y2));
+      }
+
+      applySelectionHighlights();
+    };
+
+    const setEdgeState = (key: string, state: string | null) => {
+      const path = edgePaths.get(key);
+      const dots = edgeDots.get(key);
+      if (path) {
+        if (state) path.dataset.edgeState = state;
+        else delete path.dataset.edgeState;
+      }
+      if (dots) {
+        for (const d of dots) {
+          if (state) d.dataset.edgeState = state;
+          else delete d.dataset.edgeState;
+        }
+      }
+    };
+
+    const applySelectionHighlights = () => {
+      const upstream = selectedId ? collectUpstream(selectedId) : new Set<string>();
+      const downstream = selectedId ? collectDownstream(selectedId) : new Set<string>();
+
+      for (const btn of nodeButtons) {
+        const id = btn.dataset.nodeId ?? '';
+        const isSelected = id === selectedId;
+        btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        if (!selectedId) delete btn.dataset.rel;
+        else if (isSelected) btn.dataset.rel = 'selected';
+        else if (upstream.has(id)) btn.dataset.rel = 'upstream';
+        else if (downstream.has(id)) btn.dataset.rel = 'downstream';
+        else btn.dataset.rel = 'dimmed';
+      }
+
+      for (const [from, to] of EDGES) {
+        const key = `${from}->${to}`;
+        if (!selectedId) setEdgeState(key, null);
+        else if ((from === selectedId || downstream.has(from)) && downstream.has(to)) {
+          setEdgeState(key, 'downstream');
+        } else if ((to === selectedId || upstream.has(to)) && upstream.has(from)) {
+          setEdgeState(key, 'upstream');
+        } else {
+          setEdgeState(key, 'dimmed');
+        }
+      }
+
+      if (selectedId && NODES[selectedId]) {
+        const n = NODES[selectedId];
+        const depsNames =
+          n.deps.length > 0 ? n.deps.map((d) => NODES[d].name).join(', ') : 'None (root wire)';
+        const downNames = Array.from(downstream).map((d) => NODES[d].name);
+
+        root.querySelector('[data-insp-kind]')!.textContent = n.kind;
+        root.querySelector('[data-insp-name]')!.textContent = n.name;
+        root.querySelector('[data-insp-key]')!.textContent = n.key;
+        root.querySelector('[data-insp-wave]')!.textContent = n.waveLabel;
+        root.querySelector('[data-insp-deps]')!.textContent = depsNames;
+        root.querySelector('[data-insp-dependents]')!.textContent =
+          downNames.length > 0 ? downNames.join(', ') : 'None (leaf)';
+        root.querySelector('[data-insp-code]')!.textContent = n.code;
+      }
+    };
+
+    const highlightWaveEdges = (wave: number, state: 'active' | 'error' | null) => {
+      for (const [from, to] of EDGES) {
+        const key = `${from}->${to}`;
+        if (!state) setEdgeState(key, null);
+        else if (NODES[to].wave === wave) setEdgeState(key, state);
+        else setEdgeState(key, 'dimmed');
+      }
+    };
+
+    const runBuild = () => {
+      clearTimers();
+      resetStatuses();
+      selectedId = null;
+      applySelectionHighlights();
+      setStatusText('Building Wave 0 dependencies required by Wave 1 <code>AsyncWire</code>s.');
+      setBadge('config', 'Init', 'building');
+      setBadge('logger', 'Init', 'building');
+      highlightWaveEdges(0, 'active');
+
+      timers.push(
+        window.setTimeout(() => {
+          setBadge('config', 'Ready', 'ready');
+          setBadge('logger', 'Ready', 'ready');
+          setBadge('database', 'Awaiting', 'building');
+          setBadge('cache', 'Awaiting', 'building');
+          highlightWaveEdges(1, 'active');
+          setStatusText(
+            'Wave 1 running concurrently: <code>DatabaseService</code> and <code>CacheClient</code> via <code>Future.wait(eagerError: false)</code>.',
+          );
+        }, 650),
+      );
+
+      timers.push(
+        window.setTimeout(() => {
+          isBuilt = true;
+          setBadge('database', 'Ready', 'ready');
+          setBadge('cache', 'Ready', 'ready');
+          setBadge('users', 'Lazy', null);
+          setBadge('orders', 'Lazy', null);
+          setBadge('email', 'Lazy', null);
+          setBadge('checkout', 'Lazy', null);
+          highlightWaveEdges(1, null);
+          setStatusText(
+            'Circuit ready. Wave 2 services and Wave 3 <code>TriggerWire</code> actions stay lazy until first <code>get&lt;T&gt;()</code>.',
+          );
+        }, 1450),
+      );
+    };
+
+    const runFailRollback = () => {
+      clearTimers();
+      resetStatuses();
+      selectedId = null;
+      applySelectionHighlights();
+      setBadge('config', 'Ready', 'ready');
+      setBadge('logger', 'Ready', 'ready');
+      setBadge('database', 'Throwing', 'building');
+      setBadge('cache', 'Settling', 'building');
+      highlightWaveEdges(1, 'error');
+      setStatusText(
+        'Wave 1 failure in <code>DatabaseService</code>. Waiting for sibling <code>CacheClient</code> to settle before rollback.',
+      );
+
+      timers.push(
+        window.setTimeout(() => {
+          setBadge('database', 'Failed', 'failed');
+          setBadge('cache', 'Rolled back', 'rolled-back');
+          setStatusText(
+            'All Wave 1 futures settled. Rolling back <code>CacheClient</code> and Wave 0 roots in reverse order.',
+          );
+        }, 850),
+      );
+
+      timers.push(
+        window.setTimeout(() => {
+          setBadge('config', 'Disposed', 'disposed');
+          setBadge('logger', 'Disposed', 'disposed');
+          setStatusText(
+            'Threw <code>AsyncInitializationException</code> (wave 1, keys, errors, stackTraces, and <code>rollbackErrors</code>).',
+          );
+        }, 1600),
+      );
+    };
+
+    const runDispose = () => {
+      clearTimers();
+      selectedId = null;
+      applySelectionHighlights();
+      if (!isBuilt) {
+        setBadge('database', 'Ready', 'ready');
+        setBadge('cache', 'Ready', 'ready');
+        setBadge('config', 'Ready', 'ready');
+        setBadge('logger', 'Ready', 'ready');
+      }
+      setBadge('email', 'Disposed', 'disposed');
+      setBadge('checkout', 'Disposed', 'disposed');
+      setStatusText('Disposing Wave 3 actions first.');
+
+      timers.push(
+        window.setTimeout(() => {
+          setBadge('users', 'Disposed', 'disposed');
+          setBadge('orders', 'Disposed', 'disposed');
+          setStatusText('Disposing Wave 2 services before their Wave 1 clients.');
+        }, 550),
+      );
+
+      timers.push(
+        window.setTimeout(() => {
+          setBadge('database', 'Disposed', 'disposed');
+          setBadge('cache', 'Disposed', 'disposed');
+          setStatusText('Running parallel Wave 1 <code>onDispose</code> hooks.');
+        }, 1100),
+      );
+
+      timers.push(
+        window.setTimeout(() => {
+          isBuilt = false;
+          setBadge('config', 'Disposed', 'disposed');
+          setBadge('logger', 'Disposed', 'disposed');
+          highlightWaveEdges(0, null);
+          setStatusText(
+            'Reverse-wave teardown complete (Wave 3 → 2 → 1 → 0). Repeated calls to <code>dispose()</code> are idempotent.',
+          );
+        }, 1650),
+      );
+    };
+
+    for (const btn of nodeButtons) {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.nodeId ?? null;
+        selectedId = selectedId === id ? null : id;
+        applySelectionHighlights();
+        if (selectedId && NODES[selectedId]) {
+          setStatusText(
+            `Inspecting <code>${NODES[selectedId].name}</code>. Upstream dependencies appear in blue, downstream dependents in violet.`,
+          );
+        } else {
+          setStatusText('Selection cleared. Click any node to trace dependencies.');
+        }
+      });
+    }
+
+    root.addEventListener('click', (event) => {
+      const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-dag-action]');
+      if (!target) return;
+      const action = target.dataset.dagAction;
+      if (action === 'build') runBuild();
+      else if (action === 'fail') runFailRollback();
+      else if (action === 'dispose') runDispose();
+      else if (action === 'reset') {
+        clearTimers();
+        resetStatuses();
+        selectedId = 'database';
+        applySelectionHighlights();
+        setStatusText(
+          'Click any node to trace upstream dependencies and downstream dependents, or run a simulation above.',
+        );
+      } else if (action === 'toggle-motion') {
+        const paused = root.dataset.motion === 'paused';
+        if (paused) {
+          delete root.dataset.motion;
+          target.dataset.motionState = 'running';
+          target.textContent = 'Pause pulse';
+        } else {
+          root.dataset.motion = 'paused';
+          target.dataset.motionState = 'paused';
+          target.textContent = 'Play pulse';
+        }
+      }
+    });
+
+    const ro = new ResizeObserver(() => renderEdges());
+    ro.observe(stage);
+    window.requestAnimationFrame(() => renderEdges());
+  }
+
+  for (const el of document.querySelectorAll<HTMLElement>('[data-dag-playground]')) {
+    initDag(el);
+  }
+</script>

@@ -52,10 +52,11 @@ final class MockCircuitryServiceClient({
   @override
   Future<bool> forceResolveWire(String circuitId, String wireKey) async {
     final graph = _graphs[circuitId];
-    if (graph == null) return false;
+    if (graph == null || graph.isDisposed) return false;
 
     final targetNode = graph.findNode(wireKey);
-    if (targetNode == null) return false;
+    if (targetNode == null || targetNode.isAsync) return false;
+    if (targetNode.isInitialized) return true;
 
     // Mutate node to initialized
     final updatedWires = graph.wires.map((w) {

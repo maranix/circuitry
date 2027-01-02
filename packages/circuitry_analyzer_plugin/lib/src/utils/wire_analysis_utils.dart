@@ -1,5 +1,7 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/syntactic_entity.dart';
+import 'package:analyzer/dart/constant/value.dart';
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
 /// Represents the supported kinds of Circuitry wires.
@@ -8,58 +10,64 @@ import 'package:analyzer/dart/element/type.dart';
 enum const WireKind(
   final String typeName, {
   required final bool isSync,
-  required final bool isAsync,
   required final bool isTrigger,
 }) {
-  synchronous('Wire', isSync: true, isAsync: false, isTrigger: false),
-  asynchronous('AsyncWire', isSync: false, isAsync: true, isTrigger: false),
-  trigger('TriggerWire', isSync: false, isAsync: false, isTrigger: true);
+  synchronous('Wire', isSync: true, isTrigger: false),
+  asynchronous('AsyncWire', isSync: false, isTrigger: false),
+  trigger('TriggerWire', isSync: false, isTrigger: true);
 
   /// Registry mapping wire type names to their corresponding [WireKind].
   static final Map<String, WireKind> byName = {
     for (final kind in values) kind.typeName: kind,
   };
 
-  /// Set of all supported wire type names.
-  static final Set<String> typeNames = {
-    for (final kind in values) kind.typeName,
-  };
-
-  /// Returns whether [name] is a recognized wire type name.
-  static bool isWire(String? name) => byName.containsKey(name);
-
-  /// Resolves a [WireKind] from a type or target name string.
+  /// Resolves a [WireKind] from a type name string.
   static WireKind? fromName(String? name) => byName[name];
+}
 
-  /// Resolves a [WireKind] by checking if [source] matches or contains any known wire kind.
-  static WireKind? matchSource(String? source) {
-    if (source == null) return null;
-    final direct = byName[source];
-    if (direct != null) return direct;
-    for (final kind in values) {
-      if (kind != synchronous && source.contains(kind.typeName)) {
-        return kind;
-      }
-    }
-    if (source.contains(synchronous.typeName)) {
-      return synchronous;
-    }
-    return null;
-  }
+/// Resolved semantic identity of a wire tag (`Enum?`).
+final class const WireTag(
+  /// Canonical identifier (`<libraryUri>::<enumName>::<constantName>`), or
+  /// `null` when untagged or [isOpaque].
+  final String? canonicalId,
+
+  /// Human-readable display label (e.g. `Environment.dev`), or `null` when
+  /// untagged.
+  final String? displayString, {
+
+  /// Whether the tag expression cannot be statically resolved to a single enum
+  /// constant or `null`.
+  final bool isOpaque = false,
+}) {
+  static const WireTag untagged = WireTag(null, null);
+  static const WireTag opaque = WireTag(null, null, isOpaque: true);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is WireTag &&
+          !isOpaque &&
+          !other.isOpaque &&
+          canonicalId == other.canonicalId);
+
+  @override
+  int get hashCode => Object.hash(canonicalId, isOpaque);
 }
 
 /// Represents the normalized record tuple key for a wire: `(Type, Enum?)`.
-final class WireKeyRecord({required final DartType type, final String? tag}) {
-  final String displayString = tag == null
-      ? type.getDisplayString()
-      : '(${type.getDisplayString()}, $tag)';
+final class WireKeyRecord({
+  required final DartType type,
+  final WireTag tag = .untagged,
+}) {
+  final String displayString = switch (tag.displayString) {
+    final label? => '(${type.getDisplayString()}, $label)',
+    null => type.getDisplayString(),
+  };
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! WireKeyRecord) return false;
-    return type == other.type && tag == other.tag;
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is WireKeyRecord && type == other.type && tag == other.tag);
 
   @override
   int get hashCode => Object.hash(type, tag);
@@ -71,8 +79,9 @@ final class WireKeyRecord({required final DartType type, final String? tag}) {
 /// Represents a declared dependency of a wire.
 final class WireDependencyInfo({
   required final DartType type,
-  required final String? tag,
+  required final WireTag tag,
   required final SyntacticEntity sourceNode,
+  final Expression? tagNode,
 }) {
   WireKeyRecord get key => WireKeyRecord(type: type, tag: tag);
 }
@@ -81,16 +90,41 @@ final class WireDependencyInfo({
 final class WireDeclarationInfo({
   required final Expression node,
   required final DartType outputType,
-  required final String? tag,
+  required final WireTag tag,
   required final List<WireDependencyInfo> dependencies,
   required final WireKind kind,
   required final Expression? factoryExpression,
 }) {
   bool get isSyncWire => kind.isSync;
-  bool get isAsyncWire => kind.isAsync;
   bool get isTriggerWire => kind.isTrigger;
 
   WireKeyRecord get key => WireKeyRecord(type: outputType, tag: tag);
+}
+
+bool _isFromCircuitryPackage(Element? element) {
+  final uri = element?.library?.uri;
+  if (uri == null || uri.scheme != 'package') return false;
+  final firstSegment = uri.pathSegments.firstOrNull;
+  return firstSegment == 'circuitry' || firstSegment == 'circuitry_flutter';
+}
+
+Element? _resolveExpressionElement(Expression? expr) => switch (expr) {
+  SimpleIdentifier(:final element) => element,
+  PrefixedIdentifier(:final identifier) => identifier.element,
+  PropertyAccess(:final propertyName) => propertyName.element,
+  DotShorthandPropertyAccess(:final propertyName) => propertyName.element,
+  ParenthesizedExpression(:final expression) => _resolveExpressionElement(
+    expression,
+  ),
+  _ => null,
+};
+
+WireKind? _wireKindFromElement(Element? element) {
+  final normalized = element is ConstructorElement
+      ? element.enclosingElement
+      : element;
+  if (normalized == null || !_isFromCircuitryPackage(normalized)) return null;
+  return WireKind.fromName(normalized.name);
 }
 
 /// Extracts a named argument by [name] from an [ArgumentList].
@@ -122,165 +156,195 @@ DartType? extractOutputType(Expression expr, [TypeArgumentList? fallbackArgs]) {
   return fallbackArgs?.arguments.firstOrNull?.type;
 }
 
-/// Normalizes a tag expression into a consistent string representation.
-String? extractTagString(Expression? expression) {
-  if (expression == null) return null;
+WireTag? _wireTagFromConstant(DartObject? constant) {
+  if (constant == null || !constant.hasKnownValue) return null;
+  if (constant.isNull) return .untagged;
 
-  if (expression is PrefixedIdentifier) {
-    return expression.toSource();
-  }
-  if (expression is PropertyAccess) {
-    return expression.toSource();
-  }
-
-  final source = expression.toSource();
-  if (source.startsWith('.')) {
-    final typeName = expression.staticType?.element?.name;
-    if (typeName != null) {
-      return '$typeName$source';
+  final type = constant.type;
+  final fieldName = constant.getField('_name')?.toStringValue();
+  if (type is InterfaceType && fieldName != null) {
+    final element = type.element;
+    final enumName = element.name;
+    if (element is EnumElement && enumName != null) {
+      return WireTag(
+        '${element.library.uri}::$enumName::$fieldName',
+        '$enumName.$fieldName',
+      );
     }
   }
-  return source;
+  return null;
+}
+
+/// Resolves a tag [Expression] to its semantic [WireTag] identity.
+///
+/// Returns [WireTag.untagged] when [expression] is `null` or evaluates to `null`,
+/// a canonical enum identity for enum constants and `const` references to them,
+/// and [WireTag.opaque] for dynamic or unresolvable expressions.
+WireTag extractTag(Expression? expression) {
+  if (expression == null) return .untagged;
+
+  var current = expression;
+  while (current is ParenthesizedExpression) {
+    current = current.expression;
+  }
+
+  if (current is NullLiteral) return .untagged;
+
+  final element = _resolveExpressionElement(current);
+  final variable = switch (element) {
+    GetterElement(:final variable) => variable,
+    VariableElement() => element,
+    _ => null,
+  };
+
+  if (variable == null) return .opaque;
+
+  if (variable is FieldElement && variable.isEnumConstant) {
+    final enclosing = variable.enclosingElement;
+    final enumName = enclosing.name;
+    final fieldName = variable.name;
+    if (enclosing is EnumElement && enumName != null && fieldName != null) {
+      return WireTag(
+        '${enclosing.library.uri}::$enumName::$fieldName',
+        '$enumName.$fieldName',
+      );
+    }
+    return .opaque;
+  }
+
+  if (variable.isConst) {
+    return _wireTagFromConstant(variable.computeConstantValue()) ?? .opaque;
+  }
+
+  return .opaque;
 }
 
 /// Extracts [WireDeclarationInfo] from an AST [Expression].
 WireDeclarationInfo? extractWireDeclaration(Expression expr) {
-  // Case 1: Direct instance creation (e.g., Wire(() => ...), Wire.tag(...))
+  // Case 1: Direct instance creation (e.g., Wire(() => ...), c.Wire(() => ...))
   if (expr is InstanceCreationExpression) {
     final constructor = expr.constructorName;
-    final typeElement = constructor.type.type?.element;
-    final targetName = typeElement?.name ?? constructor.type.name.lexeme;
-    final kind = WireKind.fromName(targetName);
+    final ctorType = constructor.type.type;
+    if (ctorType is! InterfaceType) return null;
+
+    final kind = _wireKindFromElement(ctorType.element);
     if (kind == null) return null;
 
     final outputType = extractOutputType(expr, constructor.type.typeArguments);
     if (outputType == null) return null;
 
-    final tag = constructor.name?.name == 'tag'
-        ? extractTagString(extractNamedArgument(expr.argumentList, 'tag'))
-        : null;
-    final factoryExpression = extractPositionalArgument(expr.argumentList);
-
     return WireDeclarationInfo(
       node: expr,
       outputType: outputType,
-      tag: tag,
+      tag: .untagged,
       dependencies: const [],
       kind: kind,
-      factoryExpression: factoryExpression,
+      factoryExpression: extractPositionalArgument(expr.argumentList),
     );
   }
 
   // Case 2: MethodInvocation
   if (expr is MethodInvocation) {
     final methodName = expr.methodName.name;
+    final target = expr.target;
 
-    // Sub-case 2a: Wire(...) / AsyncWire(...) / TriggerWire(...) constructor invocation as MethodInvocation
-    if (expr.target == null) {
-      final kind = WireKind.fromName(methodName);
+    // Sub-case 2a: Constructor-like invocation (e.g., unresolved or prefixed edge form)
+    if (target == null || _resolveExpressionElement(target) is PrefixElement) {
+      final kind = _wireKindFromElement(expr.methodName.element);
       if (kind != null) {
         final outputType = extractOutputType(expr, expr.typeArguments);
         if (outputType == null) return null;
 
-        final factoryExpression = extractPositionalArgument(expr.argumentList);
         return WireDeclarationInfo(
           node: expr,
           outputType: outputType,
-          tag: null,
+          tag: .untagged,
           dependencies: const [],
           kind: kind,
-          factoryExpression: factoryExpression,
+          factoryExpression: extractPositionalArgument(expr.argumentList),
         );
       }
     }
 
     // Sub-case 2b: Wire.tag(...) / AsyncWire.tag(...) / TriggerWire.tag(...)
-    if (expr.target != null && methodName == 'tag') {
-      final targetSource = expr.target!.toSource();
-      final kind = WireKind.fromName(targetSource);
+    if (target != null && methodName == 'tag') {
+      final kind = _wireKindFromElement(_resolveExpressionElement(target));
       if (kind != null) {
         final outputType = extractOutputType(expr, expr.typeArguments);
         if (outputType == null) return null;
 
-        final tag = extractTagString(
-          extractNamedArgument(expr.argumentList, 'tag'),
-        );
-        final factoryExpression = extractPositionalArgument(expr.argumentList);
-
         return WireDeclarationInfo(
           node: expr,
           outputType: outputType,
-          tag: tag,
+          tag: extractTag(extractNamedArgument(expr.argumentList, 'tag')),
           dependencies: const [],
           kind: kind,
-          factoryExpression: factoryExpression,
+          factoryExpression: extractPositionalArgument(expr.argumentList),
         );
       }
     }
 
     // Sub-case 2c: Fluent builder chain ending in `.to(...)`
     if (methodName == 'to') {
-      var target = expr.target;
+      var currentTarget = target;
       final dependencies = <WireDependencyInfo>[];
 
-      while (target is MethodInvocation) {
-        final targetMethodName = target.methodName.name;
+      while (currentTarget is MethodInvocation) {
+        final targetMethodName = currentTarget.methodName.name;
         if (targetMethodName == 'takes') {
-          final typeArg = target.typeArguments?.arguments.firstOrNull?.type;
+          final typeArg =
+              currentTarget.typeArgumentTypes?.firstOrNull ??
+              currentTarget.typeArguments?.arguments.firstOrNull?.type;
           if (typeArg != null) {
             dependencies.add(
               WireDependencyInfo(
                 type: typeArg,
-                tag: null,
-                sourceNode: target.typeArguments ?? target,
+                tag: .untagged,
+                sourceNode: currentTarget.typeArguments ?? currentTarget,
               ),
             );
           }
-          target = target.target;
+          currentTarget = currentTarget.target;
         } else if (targetMethodName == 'takesTagged') {
-          final typeArg = target.typeArguments?.arguments.firstOrNull?.type;
-          final tagArg = target.argumentList.arguments.firstOrNull;
-          final tagExpr = tagArg?.argumentExpression;
-          final tag = extractTagString(tagExpr);
+          final typeArg =
+              currentTarget.typeArgumentTypes?.firstOrNull ??
+              currentTarget.typeArguments?.arguments.firstOrNull?.type;
+          final tagExpr = extractPositionalArgument(currentTarget.argumentList);
           if (typeArg != null) {
             dependencies.add(
               WireDependencyInfo(
                 type: typeArg,
-                tag: tag,
-                sourceNode: target.typeArguments ?? target,
+                tag: extractTag(tagExpr),
+                sourceNode: currentTarget.typeArguments ?? currentTarget,
+                tagNode: tagExpr,
               ),
             );
           }
-          target = target.target;
+          currentTarget = currentTarget.target;
         } else {
           break;
         }
       }
 
-      // Determine the root wire kind from static type or root target source
+      // Resolve WireKind strictly from staticType or root target element.
       final staticType = expr.staticType;
-      WireKind? kind;
-      if (staticType is InterfaceType) {
-        kind = WireKind.fromName(staticType.element.name);
-      }
-      kind ??= WireKind.matchSource(target?.toSource());
+      final kind =
+          (staticType is InterfaceType
+              ? _wireKindFromElement(staticType.element)
+              : null) ??
+          _wireKindFromElement(_resolveExpressionElement(currentTarget));
 
       if (kind != null) {
         final outputType = extractOutputType(expr, expr.typeArguments);
         if (outputType == null) return null;
 
-        final tag = extractTagString(
-          extractNamedArgument(expr.argumentList, 'tag'),
-        );
-        final factoryExpression = extractPositionalArgument(expr.argumentList);
-
         return WireDeclarationInfo(
           node: expr,
           outputType: outputType,
-          tag: tag,
+          tag: extractTag(extractNamedArgument(expr.argumentList, 'tag')),
           dependencies: dependencies.reversed.toList(),
           kind: kind,
-          factoryExpression: factoryExpression,
+          factoryExpression: extractPositionalArgument(expr.argumentList),
         );
       }
     }
@@ -289,64 +353,61 @@ WireDeclarationInfo? extractWireDeclaration(Expression expr) {
   return null;
 }
 
-/// Checks whether [type] implements or is [CircuitAction].
+bool _isCircuitActionElement(InterfaceElement element) =>
+    element.name == 'CircuitAction' && _isFromCircuitryPackage(element);
+
+/// Checks whether [type] implements or is `CircuitAction` from `package:circuitry`.
 bool isCircuitAction(DartType? type) {
   if (type is! InterfaceType) return false;
-  if (type.element.name == 'CircuitAction') return true;
+  if (_isCircuitActionElement(type.element)) return true;
   for (final supertype in type.allSupertypes) {
-    if (supertype.element.name == 'CircuitAction') return true;
+    if (_isCircuitActionElement(supertype.element)) return true;
   }
   return false;
 }
 
-/// Set of asynchronous future type names.
-const Set<String> _futureTypeNames = {'Future', 'FutureOr'};
+/// Checks whether [type] is a `Future` or `FutureOr`.
+bool isFutureType(DartType? type) =>
+    type is InterfaceType &&
+    (type.isDartAsyncFuture || type.isDartAsyncFutureOr);
 
-/// Checks whether [type] is a [Future] or [FutureOr].
-bool isFutureType(DartType? type) {
-  if (type is! InterfaceType) return false;
-  return type.isDartAsyncFuture ||
-      type.isDartAsyncFutureOr ||
-      _futureTypeNames.contains(type.element.name);
-}
-
-/// Unwraps the type argument from [Future<T>] or returns [type].
-DartType unwrapFutureType(DartType type) {
-  if (type is InterfaceType && isFutureType(type)) {
-    return type.typeArguments.firstOrNull ?? type;
-  }
-  return type;
-}
-
-/// Determines whether a wire factory is asynchronous or returns a `Future`.
-bool isAsynchronousFactory(Expression? factoryExpr, DartType? outputType) {
+/// Returns a display description of the asynchronous return type of a
+/// synchronous `Wire` factory, or `null` if the factory is synchronous.
+///
+/// Excludes `async*` generators, which return `Stream<T>` rather than a `Future`.
+String? describeAsyncFactoryReturn(
+  Expression? factoryExpr,
+  DartType? outputType,
+) {
   if (outputType != null && isFutureType(outputType)) {
-    return true;
+    return outputType.getDisplayString();
   }
-  if (factoryExpr == null) return false;
+  if (factoryExpr == null) return null;
 
-  if (factoryExpr is FunctionExpression && factoryExpr.body.isAsynchronous) {
-    return true;
-  }
+  final isAsyncBody =
+      factoryExpr is FunctionExpression &&
+      factoryExpr.body.isAsynchronous &&
+      !factoryExpr.body.isGenerator;
 
   final staticType = factoryExpr.staticType;
   if (staticType is FunctionType && isFutureType(staticType.returnType)) {
-    return true;
+    return staticType.returnType.getDisplayString();
   }
 
-  return false;
+  if (isAsyncBody) {
+    return 'Future';
+  }
+
+  return null;
 }
 
-/// Extracts the literal wires [ListLiteral] passed to `Circuit.build` or `CircuitProvider`.
+/// Extracts the literal wires [ListLiteral] passed to `Circuit.build` or
+/// `CircuitProvider` from `package:circuitry` / `package:circuitry_flutter`.
 ListLiteral? extractCircuitWiresList(AstNode node) {
-  if (node is MethodInvocation) {
-    final target = node.target;
-    final isCircuitTarget =
-        target != null &&
-        (target.toSource() == 'Circuit' ||
-            target.staticType?.element?.name == 'Circuit');
-
-    if (isCircuitTarget && node.methodName.name == 'build') {
+  if (node is MethodInvocation && node.methodName.name == 'build') {
+    final targetElement = _resolveExpressionElement(node.target);
+    if (targetElement?.name == 'Circuit' &&
+        _isFromCircuitryPackage(targetElement)) {
       final namedWires = extractNamedArgument(node.argumentList, 'wires');
       if (namedWires is ListLiteral) return namedWires;
 
@@ -355,10 +416,8 @@ ListLiteral? extractCircuitWiresList(AstNode node) {
     }
   } else if (node is InstanceCreationExpression) {
     final targetElement = node.constructorName.type.type?.element;
-    final typeName =
-        targetElement?.name ?? node.constructorName.type.name.lexeme;
-
-    if (typeName == 'CircuitProvider') {
+    if (targetElement?.name == 'CircuitProvider' &&
+        _isFromCircuitryPackage(targetElement)) {
       final namedWires = extractNamedArgument(node.argumentList, 'wires');
       if (namedWires is ListLiteral) return namedWires;
     }

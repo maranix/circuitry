@@ -1,0 +1,59 @@
+---
+title: flutter_session_app
+description: A widgets-only task app pairing a global CircuitProvider with a per-user session scope that borrows the root HTTP client.
+sidebar:
+  order: 1
+---
+
+import { FileTree } from '@astrojs/starlight/components';
+
+`examples/flutter_session_app` builds a sign-in and sign-out task workspace using only `package:flutter/widgets.dart`.
+
+`AppScope.global` owns `AppHttpClient`, `AuthStore`, `SignInAction`, and `SignOutAction`. While signed in, `AppScope.session` mounts with `ValueKey(session.userId)`. Inside `session_wires.dart`, the session scope borrows `AppHttpClient` from the global scope intentionally **without** an `onDispose` hook, so signing out closes `TaskRepository` while `AppHttpClient` stays alive for the next user.
+
+Wire lists (`_globalWires` and `_sessionWires`) live on `State`. `CircuitProvider.listener` reads `CircuitReady(:final circuit)` from `state`, `AuthStore` and `TaskRepository` expose `ValueListenable` values consumed via `ValueListenableBuilder`, failures render with `CircuitErrorView(failure)`, and widget tests mount `TasksScreen` directly under `CircuitProvider.value`.
+
+## Layout
+
+<FileTree>
+- examples/flutter_session_app/
+  - lib/
+    - main.dart SessionApp & _SessionProviderHost
+    - scopes/
+      - app_scope.dart AppScope enum tags
+      - global_wires.dart Root app wire recipes
+      - session_wires.dart Per-user session wire recipes
+    - services/ AppHttpClient, AuthStore, TaskRepository
+    - actions/ SignInAction, SignOutAction, CreateTaskAction, ToggleTaskAction
+    - ui/ LoginScreen & TasksScreen
+  - test/session_flow_test.dart Lifecycle, error view, and standalone widget tests
+</FileTree>
+
+## Borrowing without ownership
+
+```dart title="examples/flutter_session_app/lib/scopes/session_wires.dart"
+List<CircuitWire> buildSessionWires({
+  required UserSession session,
+  required AppHttpClient httpClient,
+  TaskRepositoryOpener openRepository = TaskRepository.open,
+}) => [
+  Wire<UserSession>(() => session),
+  Wire<AppHttpClient>(() => httpClient), // Borrowed, intentionally no onDispose
+  AsyncWire.takes<UserSession>().takes<AppHttpClient>().to(
+    (deps) => openRepository(deps.$1, deps.$2),
+    onDispose: (repository) => repository.close(),
+  ),
+  TriggerWire.takes<TaskRepository>().to(CreateTaskAction.new),
+  TriggerWire.takes<TaskRepository>().to(ToggleTaskAction.new),
+];
+```
+
+## Run and test
+
+```bash
+cd examples/flutter_session_app
+flutter test
+flutter run
+```
+
+[View source on GitHub →](https://github.com/maranix/circuitry/tree/main/examples/flutter_session_app)

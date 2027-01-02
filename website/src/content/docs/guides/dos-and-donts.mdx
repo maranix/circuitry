@@ -1,0 +1,180 @@
+---
+title: "DOs & Don'ts"
+description: Eight practical habits that keep Circuitry graphs fast, readable, and easy to test.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+All eight habits below are applied across the [workspace examples](/examples/).
+
+## 1. Keep circuits small and scoped to features
+
+Put app-wide services (auth, config, networking) in your root circuit and mount feature services inside a `CircuitProvider` around that feature. Always cache the `wires` list on `State` or as `static final`.
+
+```dart
+// Do: cache wires on State and scope feature services to the subtree.
+class _CheckoutHostState extends State<CheckoutHost> {
+  late final List<CircuitWire> _checkoutWires = [
+    Wire.takes<ApiClient>().to(CheckoutRepository.new),
+    TriggerWire.takes<CheckoutRepository>().to(PlaceOrderAction.new),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return CircuitProvider(
+      tag: AppScope.checkout,
+      wires: _checkoutWires,
+      builder: (context, state) => switch (state) {
+        CircuitReady() => const CheckoutScreen(),
+        CircuitBuilding() => const CheckoutSkeleton(),
+        final CircuitFailure failure => CircuitErrorView(failure),
+      },
+    );
+  }
+}
+
+// Don't: build wire lists inline inside build() or load every feature at root.
+CircuitProvider(
+  wires: [
+    Wire(ApiClient.new),
+    Wire(() => CheckoutRepository(...)), // Recompiles on every parent rebuild.
+    Wire(() => ProfileRepository(...)),
+    Wire(() => SettingsRepository(...)),
+  ],
+  builder: ...,
+)
+```
+
+---
+
+## 2. Match the wire type to the job
+
+Use `Wire` for sync singletons, `AsyncWire` for async initialization, and `TriggerWire` for `CircuitAction` classes.
+
+```dart
+// Do
+final wires = [
+  AsyncWire(SharedPreferences.getInstance),
+  TriggerWire.takes<UserService>().to(SendEmailAction.new),
+];
+
+// Don't
+final badWires = [
+  Wire(() async => await SharedPreferences.getInstance()), // Skips the async wave runner.
+  Wire.takes<UserService>().to(SendEmailAction.new),       // Breaks the action blueprint.
+];
+```
+
+<Aside type="tip">
+  [`circuitry_analyzer_plugin`](/tooling/analyzer-plugin/) flags both mistakes as you type (`circuitry_avoid_async_in_wire` and `circuitry_prefer_trigger_wire`).
+</Aside>
+
+---
+
+## 3. Use enum tags instead of wrapper classes
+
+When you need two instances of the same type, tag them with an enum rather than inventing empty wrapper subclasses.
+
+```dart
+enum ApiTarget { public, authenticated }
+
+// Do
+final wires = [
+  Wire.tag<HttpClient, ApiTarget>(() => HttpClient('https://public.api'), tag: .public),
+  Wire.tag<HttpClient, ApiTarget>(() => HttpClient('https://auth.api'), tag: .authenticated),
+];
+final authClient = circuit.getTagged<HttpClient, ApiTarget>(.authenticated);
+
+// Don't (throws DuplicateWireException)
+final badWires = [
+  Wire(() => HttpClient('https://public.api')),
+  Wire(() => HttpClient('https://auth.api')),
+];
+```
+
+---
+
+## 4. Keep side effects inside `CircuitProvider.listener`
+
+Leave `builder` declarative. Run navigation, snackbars, and telemetry inside `listener`, and pull the circuit from `CircuitReady(:final circuit)` in `state` rather than calling `CircuitProvider.of(context)`.
+
+```dart
+// Do
+CircuitProvider(
+  wires: _wires,
+  listener: (context, state) => switch (state) {
+    CircuitReady(:final circuit) => debugPrint('Ready: ${circuit.graph.wireMap.length}'),
+    CircuitFailure(:final error) => debugPrint('Failed: $error'),
+    CircuitBuilding() => null,
+  },
+  builder: (context, state) => switch (state) {
+    CircuitReady() => const HomeScreen(),
+    CircuitBuilding() => const LoadingScreen(),
+    final CircuitFailure failure => CircuitErrorView(failure),
+  },
+)
+
+// Don't: call Navigator or ScaffoldMessenger in builder, or CircuitProvider.of(context) in listener.
+```
+
+---
+
+## 5. Pair every managed resource with `onDispose`
+
+Any service owning a connection, file handle, `HttpServer`, `StreamController`, `StreamSubscription`, or `ChangeNotifier` should register an `onDispose` hook so reverse-wave teardown cleans it up automatically.
+
+```dart
+// Do
+AsyncWire.takes<DatabaseConfig>().to(
+  DatabaseService.open,
+  onDispose: (db) => db.close(),
+)
+```
+
+---
+
+## 6. Keep reactive state separate from DI
+
+Wires hold singletons and do not notify widgets when fields mutate. Expose a `ValueNotifier` or `Stream` from your service and listen to it in the UI.
+
+```dart
+// Do
+final counter = CircuitProvider.of(context).get<CounterService>();
+ValueListenableBuilder<int>(
+  valueListenable: counter.count,
+  builder: (context, value, _) => Text('$value'),
+)
+
+// Don't: expect CircuitBuilder to rebuild when a plain field changes.
+CircuitBuilder<CounterService>(
+  builder: (context, counter) => Text('${counter.rawInt}'),
+)
+```
+
+---
+
+## 7. Pass tear-offs instead of wrapper closures
+
+Constructor and static method tear-offs keep wire lists shorter and easier to scan:
+
+```dart
+// Do
+final wires = [
+  Wire(ApiClient.new),
+  AsyncWire.takes<DatabaseConfig>().to(DatabaseService.open),
+  Wire.takes<DatabaseService>().to(UserService.new),
+];
+
+// Don't
+final verboseWires = [
+  Wire(() => ApiClient()),
+  AsyncWire.takes<DatabaseConfig>().to((config) => DatabaseService.open(config)),
+  Wire.takes<DatabaseService>().to((db) => UserService(db)),
+];
+```
+
+---
+
+## 8. Defer heavy async startup to the feature that needs it
+
+Keep your root circuit fast by moving slow, feature-only `AsyncWire`s into scoped sub-circuits near the screens that actually use them. [`flutter_ecommerce_checkout`](/examples/flutter/ecommerce-checkout/) and [`flutter_analytics_dashboard`](/examples/flutter/analytics-dashboard/) both follow this pattern.

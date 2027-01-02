@@ -1,0 +1,81 @@
+---
+title: DevTools Extension
+description: Inspect live DAG topology, check parallel wave timings, and initialize lazy wires on demand in Dart and Flutter DevTools.
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+`circuitry_devtools_extension` adds a **Circuitry** tab to Dart and Flutter DevTools. Because it ships as an opt-in `dev_dependency`, its ~44 MB uncompressed web bundle stays out of your production packages (`circuitry` remains ~28 KB).
+
+## Setup
+
+1. Add `circuitry_devtools_extension` to `dev_dependencies`. DevTools discovers `extension/devtools/config.yaml` automatically through `package_config.json`.
+
+```yaml title="pubspec.yaml"
+dev_dependencies:
+  circuitry_devtools_extension: ^0.6.0
+```
+
+<Aside type="caution" title="Do not import circuitry_devtools_extension inside lib/">
+  Importing a `dev_dependency` from `lib/` triggers `depend_on_referenced_packages`, which breaks strict analysis, release builds, and `pub publish`. Call `CircuitRegistry.instance.registerVmServiceExtensions()` from `package:circuitry/circuitry.dart` (re-exported by `circuitry_flutter`) instead.
+</Aside>
+
+2. Turn on the VM Service extensions in debug mode:
+
+<Tabs>
+  <TabItem label="Pure Dart">
+```dart title="main.dart"
+import 'package:circuitry/circuitry.dart';
+
+void main() async {
+  assert(() {
+    CircuitRegistry.instance.registerVmServiceExtensions();
+    return true;
+  }());
+
+  final circuit = await Circuit.build([/* ... */], debugTag: 'main_circuit');
+  // ...
+}
+```
+  </TabItem>
+  <TabItem label="Flutter">
+```dart title="main.dart"
+import 'package:circuitry_flutter/circuitry_flutter.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+void main() {
+  if (kDebugMode) {
+    CircuitRegistry.instance.registerVmServiceExtensions();
+  }
+  runApp(const MyApp());
+}
+```
+  </TabItem>
+</Tabs>
+
+3. Run your app in debug mode and open the **Circuitry** tab in DevTools.
+
+Call `CircuitRegistry.instance.unregisterVmServiceExtensions()` to disable extension responses and event streams at runtime. Check `CircuitRegistry.instance.isEnabled` to see the current state. In profile and release builds, `CircuitRegistry` methods, `debugTag`, and VM Service calls compile down to no-ops.
+
+## What you can inspect
+
+The sidebar lists active containers with their fully qualified enum tags (`[tag: AppScope.global]`), lifecycle state (`Ready`, `Building`, `Failed`, `Disposed`), and initialized wire counts.
+
+In the main canvas, nodes sit in horizontal columns by topological wave level connected by cached cubic Bézier splines. Selecting a node highlights its upstream dependencies in blue, downstream dependents in violet, and critical-path edges. Lazy `TriggerWire` actions get a distinct play icon and badge.
+
+Switch to the waterfall tab to inspect startup concurrency across waves. Lazy wires and `TriggerWire` actions are excluded from startup latency, and heuristic values are labeled `"Estimated Startup Latency"` whenever no measured `durationMs` exists.
+
+The detail drawer shows wire metadata, failure messages when present, clickable dependency links, and a **Force Initialize** button (disabled once a circuit is disposed) backed by `ext.circuitry.forceResolveWire`. From the toolbar you can search with a 150ms debounce and immediate clear button, filter by status (`Unresolved Only`, `Async Only`, `Actions Only`, `Critical Path`), and export **Mermaid**, **JSON**, or XML-escaped **SVG**.
+
+The extension inherits DevTools's light/dark theme directly rather than nesting a second `MaterialApp`, parses JSON and exports directly on Flutter Web (skipping no-op web `compute()` wrappers), and scopes pane rebuilds behind `_SelectorBuilder<T>` and `RepaintBoundary`.
+
+## VM Service endpoints
+
+| Extension | What it does | Guard rails |
+| --- | --- | --- |
+| `ext.circuitry.getCircuits` | Lists registered circuits and `CircuitStatus` | Returns an error when disabled or non-debug |
+| `ext.circuitry.getCircuitGraph` | Returns full graph data and snapshot | Returns an error when disabled or missing |
+| `ext.circuitry.forceResolveWire` | Instantiates a lazy wire or `TriggerWire` | Rejects disposed, non-`ready`, missing, or ambiguous formatted keys |
+
+Lifecycle events (`circuit_building`, `circuit_ready`, `circuit_failed`, `circuit_disposed`, `wire_resolved`) publish on the `'Circuitry'` VM Service stream.

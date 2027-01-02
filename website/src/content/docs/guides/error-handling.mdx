@@ -1,0 +1,83 @@
+---
+title: Error Handling & Rollback
+description: Handle every CircuitException subtype, collect-all async wave failures, rollback errors, and disposal errors.
+---
+
+Every error thrown by Circuitry extends the sealed `CircuitException` class, so a Dart 3 `switch` expression checks exhaustiveness for you in both pure Dart and Flutter `CircuitFailure` states.
+
+## Exception reference
+
+| Exception | When it happens | Useful fields |
+| --- | --- | --- |
+| `DuplicateWireException` | Two wires share the same `(Type, Enum?)` key | `key`, `message` |
+| `MissingWireException` | A wire depends on a key missing from the list | `missingKey`, `requiredBy` |
+| `CircularDependencyException` | A cycle appears during build or lazy sync lookup | `cycle` (`List<WireKey>`, trimmed & unmodifiable) |
+| `WireNotFoundException` | `get<T>()` or `getTagged()` asks for an unregistered key | `key`, `message` |
+| `DisposedCircuitException` | `get*()` is called after `dispose()` begins | `message` |
+| `AsyncInitializationException` | One or more `AsyncWire`s throw in a wave | `waveLevel`, `keys`, `errors`, `stackTraces`, `rollbackErrors` |
+| `DisposalException` | One or more `onDispose` hooks throw during `dispose()` | `entries` (`List<WireDisposalError>`), `keys`, `errors`, `stackTraces` |
+
+## Why failing waves wait for siblings
+
+Each wave runs with `Future.wait(..., eagerError: false)`. If one `AsyncWire` fails while another in the same wave is still connecting, canceling early would risk disposing shared dependencies underneath the running sibling. Circuitry handles it in four steps:
+
+1. Lets every in-flight `AsyncWire` in the failing wave finish settling.
+2. Emits `circuit_failed` to `CircuitRegistry` (when enabled in debug mode).
+3. Rolls back initialized instances in reverse topological order.
+4. Throws one `AsyncInitializationException` carrying every failure in the wave plus any `WireDisposalError`s thrown during rollback.
+
+```dart
+try {
+  final circuit = await Circuit.build(wires);
+  // ...
+} on AsyncInitializationException catch (e) {
+  print('Wave ${e.waveLevel} failed with ${e.errors.length} error(s):');
+  for (var i = 0; i < e.errors.length; i++) {
+    print('  - ${e.keys[i].format()}: ${e.errors[i]}');
+  }
+  for (final rollback in e.rollbackErrors) {
+    print('  Rollback failed: $rollback');
+  }
+}
+```
+
+## Disposal keeps going after a hook throws
+
+A throwing `onDispose` callback never stops later services from closing. Circuitry finishes every remaining wave and gathers all failures into `DisposalException`:
+
+```dart
+try {
+  await circuit.dispose();
+} on DisposalException catch (e) {
+  for (final entry in e.entries) {
+    print(
+      'Disposal failed for ${entry.key.format()} '
+      'at wave ${entry.waveLevel}: ${entry.error}',
+    );
+  }
+}
+```
+
+Each `WireDisposalError` keeps `key`, `waveLevel`, `error`, and `stackTrace`. `AsyncInitializationException` and `DisposalException` share the same multi-failure `toString()` formatter.
+
+## Exhaustive matching
+
+```dart
+String describeCircuitError(CircuitException error) => switch (error) {
+  DuplicateWireException(:final key) => 'Duplicate wire: ${key.format()}',
+  MissingWireException(:final missingKey, :final requiredBy) =>
+    'Missing ${missingKey.format()} (needed by ${requiredBy?.format() ?? "unknown"})',
+  CircularDependencyException(:final cycle) =>
+    'Cycle detected: ${cycle.map((k) => k.format()).join(" -> ")}',
+  WireNotFoundException(:final key) => 'Wire not found: ${key.format()}',
+  DisposedCircuitException() => 'Circuit has already been disposed',
+  AsyncInitializationException(:final waveLevel, :final errors, :final rollbackErrors) =>
+    'Wave $waveLevel failed (${errors.length} error(s), ${rollbackErrors.length} rollback error(s))',
+  DisposalException(:final entries) =>
+    'Disposal failed (${entries.length} error(s))',
+};
+```
+
+In Flutter, pass `CircuitFailure` to `CircuitErrorView(failure)`. Debug builds render full structured diagnostics; profile and release builds tree-shake them away.
+
+See [`dart_worker_pipeline`](/examples/dart/worker-pipeline/) for runnable rollback and `DisposalException` output, and [`dart_plugin_testing`](/examples/dart/plugin-testing/) for graph validation errors.

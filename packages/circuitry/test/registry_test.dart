@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
+import 'dart:io';
+import 'dart:isolate';
 
 import 'package:circuitry/circuitry.dart';
 import 'package:circuitry/src/utils.dart';
 import 'package:test/test.dart';
+
+enum _Scope { primary }
 
 final class Config(final String host);
 
@@ -12,6 +17,8 @@ final class Logger();
 final class ApiService(final Config config, final Logger logger);
 
 final class AsyncService(final String data);
+
+final class _FailingService;
 
 void main() {
   setUp(() {
@@ -105,21 +112,89 @@ void main() {
       await circuit2.dispose();
       expect(CircuitRegistry.instance.descriptors, isEmpty);
     });
+
+    test('tracks lifecycle status transitions: building -> ready -> failed -> removed', () async {
+      final completer = Completer<AsyncService>();
+      final buildFuture = Circuit.build([AsyncWire(() => completer.future)]);
+
+      expect(
+        CircuitRegistry.instance.descriptors.single.status,
+        CircuitStatus.building,
+      );
+
+      completer.complete(AsyncService('ready'));
+      final circuit = await buildFuture;
+      expect(
+        CircuitRegistry.instance.descriptors.single.status,
+        CircuitStatus.ready,
+      );
+
+      CircuitRegistry.instance.onCircuitFailed(
+        circuit,
+        StateError('simulated failure'),
+      );
+      expect(
+        CircuitRegistry.instance.descriptors.single.status,
+        CircuitStatus.failed,
+      );
+
+      await circuit.dispose();
+      expect(CircuitRegistry.instance.descriptors, isEmpty);
+    });
+
+    test(
+      'removes circuit from descriptors when Circuit.build async wave fails',
+      () async {
+        await expectLater(
+          Circuit.build([
+            AsyncWire<AsyncService>(() async => throw StateError('wave boom')),
+          ]),
+          throwsA(isA<AsyncInitializationException>()),
+        );
+        expect(CircuitRegistry.instance.descriptors, isEmpty);
+      },
+    );
+
+    test(
+      'register called twice updates debugTag including clearing to null',
+      () async {
+        final circuit = await Circuit.build([
+          Wire(() => Config('localhost')),
+        ], debugTag: 'initial');
+
+        final id = CircuitRegistry.instance.getId(circuit)!;
+        expect(CircuitRegistry.instance.getDebugTag(id), 'initial');
+
+        final sameId = CircuitRegistry.instance.register(
+          circuit,
+          debugTag: 'updated',
+        );
+        expect(sameId, id);
+        expect(CircuitRegistry.instance.descriptors.length, 1);
+        expect(CircuitRegistry.instance.getDebugTag(id), 'updated');
+
+        CircuitRegistry.instance.register(circuit, debugTag: null);
+        expect(CircuitRegistry.instance.getDebugTag(id), isNull);
+        expect(CircuitRegistry.instance.descriptors.single.debugTag, isNull);
+
+        await circuit.dispose();
+      },
+    );
   });
 
   group('VM Service Extension Registration & Lifecycle', () {
     test('extensions are disabled by default until registered', () {
-      expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
+      expect(CircuitRegistry.instance.isEnabled, isFalse);
     });
 
     test('registerVmServiceExtensions enables extensions and unregister disables them', () {
-      expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
+      expect(CircuitRegistry.instance.isEnabled, isFalse);
 
       CircuitRegistry.instance.registerVmServiceExtensions();
-      expect(CircuitRegistry.instance.areExtensionsRegistered, isTrue);
+      expect(CircuitRegistry.instance.isEnabled, isTrue);
 
       CircuitRegistry.instance.unregisterVmServiceExtensions();
-      expect(CircuitRegistry.instance.areExtensionsRegistered, isFalse);
+      expect(CircuitRegistry.instance.isEnabled, isFalse);
     });
   });
 
@@ -338,10 +413,120 @@ void main() {
         );
       },
     );
+
+    test('handleForceResolveWire resolves tagged wires', () async {
+      final circuit = await Circuit.build([
+        Wire.tag(() => Config('tagged'), tag: _Scope.primary),
+      ]);
+      final id = CircuitRegistry.instance.getId(circuit)!;
+      const key = 'Config#_Scope.primary';
+
+      expect(
+        circuit.isInitializedTagged<Config, _Scope>(_Scope.primary),
+        isFalse,
+      );
+
+      final response = await CircuitRegistry.instance.handleForceResolveWire(
+        'ext.circuitry.forceResolveWire',
+        {'id': id, 'key': key},
+      );
+      expect(response.errorCode, isNull);
+      final json = jsonDecode(response.result!) as Map<String, dynamic>;
+      expect(json['success'], isTrue);
+      expect(json['key'], key);
+      expect(json['initialized'], isTrue);
+      expect(
+        circuit.isInitializedTagged<Config, _Scope>(_Scope.primary),
+        isTrue,
+      );
+
+      await circuit.dispose();
+    });
+
+    test(
+      'handleForceResolveWire returns extensionError when factory throws',
+      () async {
+        final circuit = await Circuit.build([
+          Wire<_FailingService>(() => throw StateError('factory boom')),
+        ]);
+        final id = CircuitRegistry.instance.getId(circuit)!;
+
+        final response = await CircuitRegistry.instance.handleForceResolveWire(
+          'ext.circuitry.forceResolveWire',
+          {'id': id, 'key': '_FailingService'},
+        );
+        expect(
+          response.errorCode,
+          developer.ServiceExtensionResponse.extensionError,
+        );
+        expect(response.errorDetail, contains('factory boom'));
+
+        await circuit.dispose();
+      },
+    );
+
+    test(
+      'handleForceResolveWire rejects circuit still in building status',
+      () async {
+        final completer = Completer<AsyncService>();
+        final buildFuture = Circuit.build([
+          Wire(() => Config('localhost')),
+          AsyncWire(() => completer.future),
+        ]);
+        final id = CircuitRegistry.instance.descriptors.single.id;
+
+        final response = await CircuitRegistry.instance.handleForceResolveWire(
+          'ext.circuitry.forceResolveWire',
+          {'id': id, 'key': 'Config'},
+        );
+        expect(
+          response.errorCode,
+          developer.ServiceExtensionResponse.extensionError,
+        );
+        expect(response.errorDetail, contains('not ready'));
+        expect(response.errorDetail, contains('building'));
+
+        completer.complete(AsyncService('done'));
+        final circuit = await buildFuture;
+        await circuit.dispose();
+      },
+    );
+
+    test('all handlers return extensionError when disabled', () async {
+      final circuit = await Circuit.build([Wire(() => Config('localhost'))]);
+      final id = CircuitRegistry.instance.getId(circuit)!;
+
+      CircuitRegistry.instance.unregisterVmServiceExtensions();
+
+      final circuitsResponse = await CircuitRegistry.instance.handleGetCircuits(
+        'ext.circuitry.getCircuits',
+        const {},
+      );
+      final graphResponse = await CircuitRegistry.instance
+          .handleGetCircuitGraph('ext.circuitry.getCircuitGraph', {'id': id});
+      final resolveResponse = await CircuitRegistry.instance
+          .handleForceResolveWire('ext.circuitry.forceResolveWire', {
+            'id': id,
+            'key': 'Config',
+          });
+
+      for (final response in [
+        circuitsResponse,
+        graphResponse,
+        resolveResponse,
+      ]) {
+        expect(
+          response.errorCode,
+          developer.ServiceExtensionResponse.extensionError,
+        );
+      }
+
+      await circuit.dispose();
+    });
   });
 
   group('CircuitDescriptor Value Semantics', () {
-    test('supports equality and toJson formatting', () {
+    test('supports equality, hashCode, status, and toJson formatting', () {
       const desc1 = CircuitDescriptor(
         id: 'circuit_0',
         debugTag: 'auth',
@@ -357,6 +542,7 @@ void main() {
         initializedWireCount: 2,
         maxLevel: 1,
         isDisposed: false,
+        status: .ready,
       );
       const descDifferent = CircuitDescriptor(
         id: 'circuit_1',
@@ -366,10 +552,21 @@ void main() {
         maxLevel: 1,
         isDisposed: false,
       );
+      const descBuilding = CircuitDescriptor(
+        id: 'circuit_0',
+        debugTag: 'auth',
+        wireCount: 5,
+        initializedWireCount: 2,
+        maxLevel: 1,
+        isDisposed: false,
+        status: .building,
+      );
 
       expect(desc1, equals(desc2));
       expect(desc1.hashCode, equals(desc2.hashCode));
       expect(desc1, isNot(equals(descDifferent)));
+      expect(desc1, isNot(equals(descBuilding)));
+      expect(desc1.hashCode, isNot(equals(descBuilding.hashCode)));
 
       final json = desc1.toJson();
       expect(json['id'], 'circuit_0');
@@ -378,6 +575,80 @@ void main() {
       expect(json['initializedWireCount'], 2);
       expect(json['maxLevel'], 1);
       expect(json['isDisposed'], isFalse);
+      expect(json['status'], 'ready');
+      expect(descBuilding.toJson()['status'], 'building');
+    });
+  });
+
+  group('No-Assert Mode (isDebugMode == false)', () {
+    test('registry operations and VM extensions are no-ops', () async {
+      final packageConfig = await Isolate.packageConfig;
+      expect(packageConfig, isNotNull);
+
+      final tempDir = await Directory.systemTemp.createTemp(
+        'circuitry_no_assert_',
+      );
+      addTearDown(() async {
+        if (tempDir.existsSync()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final script = File('${tempDir.path}/check_no_assert.dart');
+      await script.writeAsString('''
+import 'package:circuitry/circuitry.dart';
+import 'package:circuitry/src/utils.dart';
+
+final class _Cfg;
+
+void expectTrue(bool condition, String message) {
+  if (!condition) {
+    throw StateError(message);
+  }
+}
+
+Future<void> main() async {
+  expectTrue(!isDebugMode, 'Expected isDebugMode == false');
+
+  final registry = CircuitRegistry.instance;
+  expectTrue(!registry.isEnabled, 'Expected isEnabled == false initially');
+
+  registry.registerVmServiceExtensions();
+  expectTrue(
+    !registry.isEnabled,
+    'Expected registerVmServiceExtensions to be a no-op',
+  );
+
+  final circuit = await Circuit.build([Wire(_Cfg.new)], debugTag: 'ignored');
+  expectTrue(
+    registry.descriptors.isEmpty,
+    'Expected descriptors to remain empty',
+  );
+  expectTrue(registry.getId(circuit) == null, 'Expected getId to return null');
+  expectTrue(
+    registry.register(circuit, debugTag: 'x').isEmpty,
+    'Expected register to return empty string',
+  );
+
+  registry.unregisterVmServiceExtensions();
+  expectTrue(
+    !registry.isEnabled,
+    'Expected unregisterVmServiceExtensions to be a no-op',
+  );
+
+  await circuit.dispose();
+}
+''');
+
+      final result = await Process.run(Platform.resolvedExecutable, [
+        '--packages=${packageConfig!.toFilePath()}',
+        script.path,
+      ]);
+      expect(
+        result.exitCode,
+        0,
+        reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}',
+      );
     });
   });
 }
