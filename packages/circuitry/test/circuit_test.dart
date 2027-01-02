@@ -1469,4 +1469,86 @@ void main() {
       },
     );
   });
+
+  group('Structured Failure Context', () {
+    test(
+      'AsyncInitializationException exposes waveLevel and rollbackErrors',
+      () async {
+        const rollbackError = FormatException('close failed');
+        AsyncInitializationException? caught;
+
+        try {
+          await Circuit.build([
+            AsyncWire<DatabaseService>(
+              () async => DatabaseService('open.db'),
+              onDispose: (_) => throw rollbackError,
+            ),
+            AsyncWire.takes<DatabaseService>().to<UserService>(
+              (_) async => throw StateError('wave 1 boom'),
+            ),
+          ]);
+        } on AsyncInitializationException catch (e) {
+          caught = e;
+        }
+
+        expect(caught, isNotNull);
+        expect(caught!.waveLevel, equals(1));
+        expect(caught.keys, equals([(UserService, null)]));
+        expect(caught.rollbackErrors, hasLength(1));
+
+        final rollback = caught.rollbackErrors.single;
+        expect(rollback.key, equals((DatabaseService, null)));
+        expect(rollback.waveLevel, equals(0));
+        expect(rollback.error, same(rollbackError));
+        expect(rollback.toString(), contains('DatabaseService'));
+        expect(rollback.toString(), contains('wave 0'));
+
+        final formatted = caught.toString();
+        expect(formatted, contains('Rollback disposal failures (1):'));
+        expect(
+          formatted,
+          contains('DatabaseService (wave 0): FormatException: close failed'),
+        );
+      },
+    );
+
+    test(
+      'DisposalException.entries attributes each failure to key and waveLevel',
+      () async {
+        final dbError = StateError('db close failed');
+        const userError = FormatException('user close failed');
+        final circuit = await Circuit.build([
+          Wire<DatabaseService>(
+            () => DatabaseService('root.db'),
+            onDispose: (_) => throw dbError,
+          ),
+          Wire.takes<DatabaseService>().to(
+            UserService.new,
+            onDispose: (_) => throw userError,
+          ),
+        ]);
+        circuit.get<UserService>();
+
+        DisposalException? caught;
+        try {
+          await circuit.dispose();
+        } on DisposalException catch (e) {
+          caught = e;
+        }
+
+        expect(caught, isNotNull);
+        expect(caught!.entries, hasLength(2));
+        expect(caught.entries[0].key, equals((UserService, null)));
+        expect(caught.entries[0].waveLevel, equals(1));
+        expect(caught.entries[0].error, same(userError));
+        expect(caught.entries[1].key, equals((DatabaseService, null)));
+        expect(caught.entries[1].waveLevel, equals(0));
+        expect(caught.entries[1].error, same(dbError));
+
+        final formatted = caught.toString();
+        expect(formatted, contains('UserService (wave 1):'));
+        expect(formatted, contains('DatabaseService (wave 0):'));
+      },
+    );
+  });
 }

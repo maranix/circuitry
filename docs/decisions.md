@@ -3,7 +3,7 @@
 ## 2027-01-02: Collect-All AsyncWave Resolution with AsyncInitializationException
 
 - **Status:** agreed
-- **Choice:** Use `Future.wait(..., eagerError: false)` per topological async wave so all in-flight wires settle before `Circuit.build` runs reverse-wave rollback, and report one or more wave failures via a single `AsyncInitializationException` carrying `keys`, `errors`, and `stackTraces` with the full per-failure report in `toString()`. `DisposalException` shares the same formatter and accepts optional `keys`.
+- **Choice:** Use `Future.wait(..., eagerError: false)` per topological async wave so all in-flight wires settle before `Circuit.build` runs reverse-wave rollback, and report one or more wave failures via a single `AsyncInitializationException` carrying `waveLevel`, `keys`, `errors`, `stackTraces`, and any `rollbackErrors` (`List<WireDisposalError>`) encountered during rollback, with the full per-failure report in `toString()`. `DisposalException` shares the same formatter and exposes `entries: List<WireDisposalError>` (alongside `keys`, `errors`, and `stackTraces`).
 - **Reason:** Settling in-flight siblings ensures rollback never disposes dependencies while dependents are still running, and a single exception shape handles both single and multiple concurrent failures uniformly.
 - **Alternative:** Keeping `eagerError: true` (risks disposing dependencies out from under running siblings and drops concurrent failures) or throwing distinct exception shapes for 1 vs N failures.
 

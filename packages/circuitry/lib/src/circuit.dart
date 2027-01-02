@@ -89,10 +89,23 @@ final class Circuit._(final CircuitGraph _graph) {
           debugTag: debugTag,
         );
       }
+      final rollbackErrors = <WireDisposalError>[];
       try {
         await circuit.dispose();
+      } on DisposalException catch (disposalError) {
+        rollbackErrors.addAll(disposalError.entries);
       } catch (_) {
-        // Suppress secondary disposal errors so original build failure is preserved.
+        // Suppress unexpected non-DisposalException rollback errors so original build failure is preserved.
+      }
+      if (error is AsyncInitializationException && rollbackErrors.isNotEmpty) {
+        throw AsyncInitializationException(
+          '${error.message} (${rollbackErrors.length} rollback disposal error(s))',
+          waveLevel: error.waveLevel,
+          keys: error.keys,
+          errors: error.errors,
+          stackTraces: error.stackTraces,
+          rollbackErrors: .unmodifiable(rollbackErrors),
+        );
       }
       rethrow;
     }
@@ -250,6 +263,7 @@ final class Circuit._(final CircuitGraph _graph) {
       if (failures.isNotEmpty) {
         throw AsyncInitializationException(
           'Failed to initialize ${failures.length} async wire(s) in wave $level.',
+          waveLevel: level,
           keys: .unmodifiable([for (final f in failures) f.$1]),
           errors: .unmodifiable([for (final f in failures) f.$2]),
           stackTraces: .unmodifiable([for (final f in failures) f.$3]),
@@ -281,6 +295,7 @@ final class Circuit._(final CircuitGraph _graph) {
       CircuitRegistry.instance.onCircuitDisposed(this);
     }
 
+    final entries = <WireDisposalError>[];
     final failedKeys = <WireKey>[];
     final errors = <Object>[];
     final stackTraces = <StackTrace>[];
@@ -306,6 +321,14 @@ final class Circuit._(final CircuitGraph _graph) {
             try {
               await wire.disposeInstance(instance);
             } catch (error, stackTrace) {
+              entries.add(
+                WireDisposalError(
+                  key: wire.key,
+                  waveLevel: level,
+                  error: error,
+                  stackTrace: stackTrace,
+                ),
+              );
               failedKeys.add(wire.key);
               errors.add(error);
               stackTraces.add(stackTrace);
@@ -324,6 +347,7 @@ final class Circuit._(final CircuitGraph _graph) {
         keys: .unmodifiable(failedKeys),
         errors: .unmodifiable(errors),
         stackTraces: .unmodifiable(stackTraces),
+        entries: .unmodifiable(entries),
       );
     }
   }
