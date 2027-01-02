@@ -11,11 +11,17 @@ class const WaveWaterfallProfiler({
   super.key,
   required final CircuitryDevToolsController controller,
 }) extends StatelessWidget {
+  static int _startupDurationMs(WireNode wire) =>
+      wire.isAsync || (wire.isInitialized && !wire.isAction)
+      ? wire.effectiveDurationMs
+      : 0;
+
   @override
   Widget build(BuildContext context) {
     final graph = controller.graphData;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == .dark;
 
     if (graph == null) {
       return Center(
@@ -28,31 +34,40 @@ class const WaveWaterfallProfiler({
       );
     }
 
-    // Compute cumulative timeline offsets per wave
-    // Each wave level starts when the longest async wire in the previous level finishes.
+    final isEmpty = graph.wires.isEmpty || graph.maxWaveLevel < 0;
+    final latencyLabel = graph.hasMeasuredDurations
+        ? 'Total Startup Latency'
+        : 'Estimated Startup Latency';
+
+    // Compute cumulative startup timeline offsets per wave, excluding lazy wires
+    // and actions that do not run during startup.
     final waveDurations = <int, int>{};
     final waveStartOffsets = <int, int>{};
     var currentOffset = 0;
 
-    for (var level = 0; level <= graph.maxWaveLevel; level++) {
-      waveStartOffsets[level] = currentOffset;
-      final waveWires = graph.waves[level] ?? const [];
-      var maxWaveDuration = 0;
-      for (final wire in waveWires) {
-        final duration = wire.effectiveDurationMs;
-        if (duration > maxWaveDuration) {
-          maxWaveDuration = duration;
+    if (!isEmpty) {
+      for (var level = 0; level <= graph.maxWaveLevel; level++) {
+        waveStartOffsets[level] = currentOffset;
+        final waveWires = graph.waves[level] ?? const [];
+        var maxWaveDuration = 0;
+        for (final wire in waveWires) {
+          final duration = _startupDurationMs(wire);
+          if (duration > maxWaveDuration) {
+            maxWaveDuration = duration;
+          }
         }
+        waveDurations[level] = maxWaveDuration;
+        currentOffset += maxWaveDuration;
       }
-      waveDurations[level] = maxWaveDuration;
-      currentOffset += maxWaveDuration;
     }
 
-    final totalStartupDuration = math.max(currentOffset, 1);
-    final criticalPath = controller.criticalPath;
+    final totalStartupDuration = currentOffset;
+    final timelineScale = math.max(totalStartupDuration, 1);
+    final waveCount = isEmpty ? 0 : graph.maxWaveLevel + 1;
+    final criticalPath = controller.computedCriticalPath;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: .stretch,
       children: [
         // Summary Header Cards
         Container(
@@ -66,12 +81,12 @@ class const WaveWaterfallProfiler({
             ),
           ),
           child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+            scrollDirection: .horizontal,
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisSize: .min,
               children: [
                 _buildMetricCard(
-                  'Total Startup Latency',
+                  latencyLabel,
                   '$totalStartupDuration ms',
                   Icons.timer_outlined,
                   colorScheme.primary,
@@ -80,9 +95,9 @@ class const WaveWaterfallProfiler({
                 const SizedBox(width: 12),
                 _buildMetricCard(
                   'Topological Waves',
-                  '${graph.maxWaveLevel + 1} Waves',
+                  '$waveCount Waves',
                   Icons.waves,
-                  Colors.teal,
+                  isDark ? Colors.teal.shade300 : Colors.teal.shade700,
                   theme,
                 ),
                 const SizedBox(width: 12),
@@ -90,7 +105,7 @@ class const WaveWaterfallProfiler({
                   'Async Singletons',
                   '${graph.wires.where((w) => w.isAsync).length}',
                   Icons.cloud_sync_outlined,
-                  Colors.amber.shade800,
+                  isDark ? Colors.amber.shade300 : Colors.amber.shade800,
                   theme,
                 ),
                 if (graph.wires.any((w) => w.isAction)) ...[
@@ -99,7 +114,7 @@ class const WaveWaterfallProfiler({
                     'Action Triggers',
                     '${graph.wires.where((w) => w.isAction).length}',
                     Icons.play_circle_outline,
-                    Colors.teal.shade700,
+                    isDark ? Colors.teal.shade300 : Colors.teal.shade700,
                     theme,
                   ),
                 ],
@@ -108,7 +123,7 @@ class const WaveWaterfallProfiler({
                   'Critical Path Nodes',
                   '${criticalPath.length}',
                   Icons.trending_up,
-                  Colors.deepOrange,
+                  isDark ? Colors.deepOrange.shade300 : Colors.deepOrange,
                   theme,
                 ),
               ],
@@ -116,57 +131,67 @@ class const WaveWaterfallProfiler({
           ),
         ),
 
-        // Gantt Chart Waterfall List
+        // Gantt Chart Waterfall List or Empty State
         Expanded(
-          child: ListView.builder(
-            padding: const .all(16),
-            itemCount: graph.maxWaveLevel + 1,
-            itemBuilder: (context, level) {
-              final waveWires = graph.waves[level] ?? const [];
-              final startOffset = waveStartOffsets[level] ?? 0;
-              final waveDuration = waveDurations[level] ?? 0;
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Wave Tier Divider
-                  Padding(
-                    padding: const .symmetric(vertical: 8),
-                    child: Row(
-                      children: [
-                        Text(
-                          'Wave $level (starts at ${startOffset}ms, duration ${waveDuration}ms)',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: colorScheme.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Divider(
-                            color: colorScheme.outlineVariant.withValues(
-                              alpha: 0.5,
-                            ),
-                          ),
-                        ),
-                      ],
+          child: isEmpty
+              ? Center(
+                  child: Text(
+                    'This circuit has no registered wires.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
                     ),
                   ),
+                )
+              : ListView.builder(
+                  padding: const .all(16),
+                  itemCount: waveCount,
+                  itemBuilder: (context, level) {
+                    final waveWires = graph.waves[level] ?? const [];
+                    final startOffset = waveStartOffsets[level] ?? 0;
+                    final waveDuration = waveDurations[level] ?? 0;
 
-                  // Wire Waterfall Bars
-                  for (final wire in waveWires)
-                    _buildGanttBar(
-                      wire: wire,
-                      waveStart: startOffset,
-                      totalDuration: totalStartupDuration,
-                      isCritical: criticalPath.contains(wire.key),
-                      theme: theme,
-                    ),
-                  const SizedBox(height: 12),
-                ],
-              );
-            },
-          ),
+                    return Column(
+                      crossAxisAlignment: .start,
+                      children: [
+                        // Wave Tier Divider
+                        Padding(
+                          padding: const .symmetric(vertical: 8),
+                          child: Row(
+                            children: [
+                              Text(
+                                'Wave $level (starts at ${startOffset}ms, duration ${waveDuration}ms)',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: .bold,
+                                  color: colorScheme.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Divider(
+                                  color: colorScheme.outlineVariant.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // Wire Waterfall Bars
+                        for (final wire in waveWires)
+                          _buildGanttBar(
+                            wire: wire,
+                            level: level,
+                            waveStart: startOffset,
+                            timelineScale: timelineScale,
+                            isCritical: criticalPath.contains(wire.key),
+                            theme: theme,
+                          ),
+                        const SizedBox(height: 12),
+                      ],
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -174,111 +199,157 @@ class const WaveWaterfallProfiler({
 
   Widget _buildGanttBar({
     required WireNode wire,
+    required int level,
     required int waveStart,
-    required int totalDuration,
+    required int timelineScale,
     required bool isCritical,
     required ThemeData theme,
   }) {
-    final duration = wire.effectiveDurationMs;
-    final leftPercent = (waveStart / totalDuration).clamp(0.0, 1.0);
+    final isDark = theme.brightness == .dark;
+    final duration = _startupDurationMs(wire);
+    final leftPercent = (waveStart / timelineScale).clamp(0.0, 1.0);
     final maxAllowedWidth = math.max(0.01, 1.0 - leftPercent);
-    final widthPercent = (duration / totalDuration).clamp(
+    final widthPercent = (duration / timelineScale).clamp(
       0.01,
       maxAllowedWidth,
     );
 
     final barColor = isCritical
-        ? Colors.amber.shade700
+        ? (isDark ? Colors.amber.shade600 : Colors.amber.shade800)
         : (wire.isAction
-              ? Colors.teal.shade600
-              : (wire.isAsync ? Colors.blue.shade600 : Colors.indigo.shade300));
+              ? (isDark ? Colors.teal.shade500 : Colors.teal.shade700)
+              : (wire.isAsync
+                    ? (isDark ? Colors.blue.shade500 : Colors.blue.shade700)
+                    : (isDark
+                          ? Colors.indigo.shade400
+                          : Colors.indigo.shade600)));
+    final barTextColor = ThemeData.estimateBrightnessForColor(barColor) == .dark
+        ? Colors.white
+        : Colors.black;
+    final criticalStarColor = isDark
+        ? Colors.amber.shade300
+        : Colors.amber.shade800;
 
-    return Padding(
-      padding: const .symmetric(vertical: 3),
-      child: InkWell(
-        onTap: () => controller.selectWire(wire),
-        borderRadius: const .all(.circular(4)),
-        child: Padding(
-          padding: const .symmetric(vertical: 2),
-          child: Row(
-            children: [
-              // Wire Label
-              SizedBox(
-                width: 200,
-                child: Row(
-                  children: [
-                    if (isCritical)
-                      const Padding(
-                        padding: .only(right: 4),
-                        child: Icon(Icons.star, size: 12, color: Colors.amber),
-                      ),
-                    Expanded(
-                      child: Text(
-                        wire.key,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: isCritical
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                          fontSize: 11,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+    final semanticLabel = [
+      wire.key,
+      'Wave $level',
+      'starts at $waveStart ms',
+      '${duration}ms startup duration',
+      if (wire.isAction) 'action trigger',
+      if (wire.isAsync) 'async',
+      if (isCritical) 'critical path',
+    ].join(', ');
 
-              // Bar Timeline
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final maxW = constraints.maxWidth;
-                    final barLeft = maxW * leftPercent;
-                    final barWidth = maxW * widthPercent;
-
-                    return Stack(
-                      children: [
-                        Container(
-                          height: 20,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.2),
-                            borderRadius: const .all(.circular(4)),
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const .symmetric(vertical: 3),
+        child: InkWell(
+          onTap: () => controller.selectWire(wire),
+          borderRadius: const .all(.circular(4)),
+          child: Padding(
+            padding: const .symmetric(vertical: 2),
+            child: Row(
+              children: [
+                // Wire Label
+                SizedBox(
+                  width: 200,
+                  child: Row(
+                    children: [
+                      if (isCritical)
+                        Padding(
+                          padding: const .only(right: 4),
+                          child: Icon(
+                            Icons.star,
+                            size: 12,
+                            color: criticalStarColor,
                           ),
                         ),
-                        Positioned(
-                          left: barLeft,
-                          width: math.max(barWidth, 8.0),
-                          child: Container(
-                            height: 20,
-                            padding: const .symmetric(horizontal: 6),
-                            decoration: BoxDecoration(
-                              color: barColor,
-                              borderRadius: const .all(.circular(4)),
-                              border: isCritical
-                                  ? Border.all(color: Colors.white, width: 1.2)
-                                  : null,
-                            ),
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '${duration}ms',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
+                      Expanded(
+                        child: Text(
+                          wire.key,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: isCritical ? .bold : .normal,
+                            fontSize: 11,
+                          ),
+                          maxLines: 1,
+                          overflow: .ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Bar Timeline
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final maxW = constraints.maxWidth;
+                      final minBarWidth = math.min(8.0, maxW);
+                      final barLeft = (maxW * leftPercent)
+                          .clamp(0.0, math.max(0.0, maxW - minBarWidth))
+                          .toDouble();
+                      final barWidth = math
+                          .max(maxW * widthPercent, minBarWidth)
+                          .clamp(0.0, math.max(0.0, maxW - barLeft))
+                          .toDouble();
+
+                      return Stack(
+                        children: [
+                          Positioned.fill(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.surfaceContainerHighest
+                                    .withValues(alpha: isDark ? 0.3 : 0.45),
+                                borderRadius: const .all(.circular(4)),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.fade,
                             ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
+                          Padding(
+                            padding: .only(left: barLeft),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minWidth: barWidth,
+                                maxWidth: barWidth,
+                                minHeight: 20,
+                              ),
+                              child: Container(
+                                padding: const .symmetric(horizontal: 6),
+                                decoration: BoxDecoration(
+                                  color: barColor,
+                                  borderRadius: const .all(.circular(4)),
+                                  border: isCritical
+                                      ? Border.all(
+                                          color: barTextColor.withValues(
+                                            alpha: 0.7,
+                                          ),
+                                          width: 1.2,
+                                        )
+                                      : null,
+                                ),
+                                alignment: .centerLeft,
+                                child: Text(
+                                  '${duration}ms',
+                                  style: TextStyle(
+                                    color: barTextColor,
+                                    fontSize: 9,
+                                    fontWeight: .bold,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: .fade,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -296,7 +367,7 @@ class const WaveWaterfallProfiler({
       clip: true,
       child: Container(
         width: 170,
-        padding: const EdgeInsets.all(denseSpacing),
+        padding: const .all(denseSpacing),
         color: theme.colorScheme.surfaceContainerLow,
         child: Row(
           children: [
@@ -304,7 +375,7 @@ class const WaveWaterfallProfiler({
             const SizedBox(width: denseSpacing),
             Expanded(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: .start,
                 children: [
                   Text(
                     label,
@@ -313,15 +384,15 @@ class const WaveWaterfallProfiler({
                       fontSize: 10,
                     ),
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    overflow: .ellipsis,
                   ),
                   Text(
                     value,
                     style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
+                      fontWeight: .bold,
                     ),
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    overflow: .ellipsis,
                   ),
                 ],
               ),

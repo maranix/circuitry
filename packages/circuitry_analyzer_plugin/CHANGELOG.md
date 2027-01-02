@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+- Bump `analysis_server_plugin` (`^0.3.27`), `analyzer` (`^14.8.0`), `analyzer_testing` (`^0.4.6`), and `test_reflective_loader` (`^0.6.0`).
+- Verify `package:circuitry/` / `package:circuitry_flutter/` origin on all recognized types, remove substring `WireKind.matchSource` matching, and support prefixed imports (`as c`).
+- Replace string-only tag matching with resolved `WireTag` canonical identity (supporting dot-shorthands, aliases, `const` variables, and opaque dynamic tags) and skip `InvalidType`/`DynamicType` to prevent false positives.
+- Read resolved `typeArgumentTypes` in `.takes()` / `.takesTagged()`, bail out on `IfElement`/`ForElement`/`NullAwareElement`/opaque tags in `circuitry_missing_wire`, deduplicate repeated missing deps, and highlight tag arguments when the type exists under another tag.
+- Exclude `async*` generators from `circuitry_avoid_async_in_wire` and report accurate `Future<T>`, `FutureOr<T>`, and widened return types.
+- Convert `circuitry_prefer_trigger_wire` to `MultiAnalysisRule` with distinct synchronous `Wire` and synchronous-only `AsyncWire` diagnostics.
+- Internalize `src/utils/wire_analysis_utils.dart` (removed from public barrel export) and sync `test_helper.dart` with current `circuitry`/`circuitry_flutter` APIs.
+
 ## 0.1.0
 
 Initial release of `circuitry_analyzer_plugin`: the first-party Dart Analysis Server plugin for Circuitry.

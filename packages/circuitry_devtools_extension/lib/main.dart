@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:circuitry_devtools_extension/src/screens/circuitry_devtools_screen.dart';
 import 'package:circuitry_devtools_extension/src/services/circuitry_service_client.dart';
 import 'package:circuitry_devtools_extension/src/services/vm_circuitry_service_client.dart';
@@ -20,26 +22,9 @@ class const CircuitryDevToolsApp({
   @override
   Widget build(BuildContext context) {
     return DevToolsExtension(
-      child: MaterialApp(
-        title: 'Circuitry DevTools',
-        theme: ThemeData(
-          colorSchemeSeed: const Color(0xFF1976D2),
-          useMaterial3: true,
-          brightness: .light,
-          splashFactory: InkRipple.splashFactory,
-        ),
-        darkTheme: ThemeData(
-          colorSchemeSeed: const Color(0xFF1976D2),
-          useMaterial3: true,
-          brightness: .dark,
-          splashFactory: InkRipple.splashFactory,
-        ),
-        themeMode: .system,
-        debugShowCheckedModeBanner: false,
-        home: serviceClient != null
-            ? CircuitryDevToolsScreen(serviceClient: serviceClient!)
-            : const _ConnectedExtensionBody(),
-      ),
+      child: serviceClient != null
+          ? CircuitryDevToolsScreen(serviceClient: serviceClient!)
+          : const _ConnectedExtensionBody(),
     );
   }
 }
@@ -89,10 +74,15 @@ class _ConnectedExtensionBodyState extends State<_ConnectedExtensionBody> {
   Future<String?> _resolveMainIsolateId() async {
     final current = serviceManager.isolateManager.mainIsolate.value?.id;
     if (current != null) return current;
-    final isolate = await whenValueNonNull(
-      serviceManager.isolateManager.mainIsolate,
-    );
-    return isolate?.id;
+    try {
+      final isolate = await whenValueNonNull(
+        serviceManager.isolateManager.mainIsolate,
+        timeout: const Duration(seconds: 10),
+      );
+      return isolate?.id;
+    } on TimeoutException {
+      return null;
+    }
   }
 
   @override

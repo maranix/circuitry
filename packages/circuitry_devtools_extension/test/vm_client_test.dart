@@ -11,12 +11,17 @@ final class _FakeVmService implements VmService {
   calls = [];
 
   Map<String, Object?> nextResponse = const {};
+  Object? streamListenError;
 
   @override
   Stream<Event> get onExtensionEvent => extensionEventController.stream;
 
   @override
-  Future<Success> streamListen(String streamId) async => Success();
+  Future<Success> streamListen(String streamId) async {
+    final error = streamListenError;
+    if (error != null) throw error;
+    return Success();
+  }
 
   @override
   Future<VM> getVM({bool? isolates}) async => VM(
@@ -169,6 +174,93 @@ void main() {
         expect(received, hasLength(1));
         expect(received.single['type'], 'circuit_ready');
         expect(received.single['circuitId'], 'circuit_0');
+      },
+    );
+
+    test(
+      'ignores RPCError 103 from streamListen and handles stream errors',
+      () async {
+        fakeVm.streamListenError = RPCError(
+          'streamListen',
+          103,
+          'Stream already subscribed',
+        );
+
+        final client = VmCircuitryServiceClient(fakeVm);
+        addTearDown(client.dispose);
+
+        final received = <Map<String, Object?>>[];
+        final sub = client.onCircuitryEvent.listen(received.add);
+        addTearDown(sub.cancel);
+
+        fakeVm.extensionEventController.addError(StateError('stream hiccup'));
+        fakeVm.extensionEventController.add(
+          Event(
+            extensionKind: 'Circuitry',
+            extensionData: ExtensionData.parse({'type': 'wire_resolved'}),
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(received, hasLength(1));
+        expect(received.single['type'], 'wire_resolved');
+      },
+    );
+
+    test('forwards non-103 streamListen RPCError to listeners', () async {
+      fakeVm.streamListenError = RPCError('streamListen', 100, 'Boom');
+
+      final client = VmCircuitryServiceClient(fakeVm);
+      addTearDown(client.dispose);
+
+      final errors = <Object>[];
+      final sub = client.onCircuitryEvent.listen((_) {}, onError: errors.add);
+      addTearDown(sub.cancel);
+
+      await pumpEventQueue();
+
+      expect(errors, hasLength(1));
+      expect(errors.single, isA<RPCError>());
+      expect((errors.single as RPCError).code, 100);
+    });
+
+    test(
+      'forceResolveWire returns false when response is not success',
+      () async {
+        final client = VmCircuitryServiceClient(
+          fakeVm,
+          resolveIsolateId: () async => 'isolates/main_2',
+        );
+        addTearDown(client.dispose);
+
+        fakeVm.nextResponse = {'success': false};
+        expect(await client.forceResolveWire('circuit_0', 'Logger'), isFalse);
+      },
+    );
+
+    test(
+      'getCircuits throws FormatException on invalid schema or non-string keys',
+      () async {
+        final client = VmCircuitryServiceClient(
+          fakeVm,
+          resolveIsolateId: () async => 'isolates/main_2',
+        );
+        addTearDown(client.dispose);
+
+        fakeVm.nextResponse = const {};
+        await expectLater(client.getCircuits(), throwsFormatException);
+
+        fakeVm.nextResponse = {
+          'circuits': [
+            {123: 'bad'},
+          ],
+        };
+        await expectLater(client.getCircuits(), throwsFormatException);
+
+        fakeVm.nextResponse = {
+          'circuits': ['not-a-map'],
+        };
+        await expectLater(client.getCircuits(), throwsFormatException);
       },
     );
   });

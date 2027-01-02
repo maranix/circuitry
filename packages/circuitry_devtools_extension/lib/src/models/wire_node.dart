@@ -1,3 +1,12 @@
+bool _stringListEquals(List<String> a, List<String> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 /// Immutable representation of a single dependency wire node in the DAG.
 final class const WireNode({
   /// The unique formatted wire identifier (e.g. `ApiService` or `Database#primary`).
@@ -59,7 +68,9 @@ final class const WireNode({
       'isInitialized': final bool isInitialized,
     }) {
       final dependencies = switch (json['dependencies']) {
-        final List<Object?> deps => deps.whereType<String>().toList(),
+        final List<Object?> deps => List<String>.unmodifiable(
+          deps.whereType<String>(),
+        ),
         _ => const <String>[],
       };
       final isAction = switch (json['isAction']) {
@@ -109,8 +120,8 @@ final class const WireNode({
     'isInitialized': isInitialized,
     'isResolving': isResolving,
     'hasFailed': hasFailed,
-    if (durationMs != null) 'durationMs': durationMs,
-    if (errorMessage != null) 'errorMessage': errorMessage,
+    'durationMs': ?durationMs,
+    'errorMessage': ?errorMessage,
   };
 
   /// Creates a copy of this wire node with updated fields.
@@ -124,18 +135,24 @@ final class const WireNode({
     bool? isResolving,
     bool? hasFailed,
     int? durationMs,
+    bool clearDurationMs = false,
     String? errorMessage,
+    bool clearErrorMessage = false,
   }) => WireNode(
     key: key ?? this.key,
-    dependencies: dependencies ?? this.dependencies,
+    dependencies: dependencies != null
+        ? List<String>.unmodifiable(dependencies)
+        : this.dependencies,
     isAsync: isAsync ?? this.isAsync,
     isAction: isAction ?? this.isAction,
     topologicalLevel: topologicalLevel ?? this.topologicalLevel,
     isInitialized: isInitialized ?? this.isInitialized,
     isResolving: isResolving ?? this.isResolving,
     hasFailed: hasFailed ?? this.hasFailed,
-    durationMs: durationMs ?? this.durationMs,
-    errorMessage: errorMessage ?? this.errorMessage,
+    durationMs: clearDurationMs ? null : (durationMs ?? this.durationMs),
+    errorMessage: clearErrorMessage
+        ? null
+        : (errorMessage ?? this.errorMessage),
   );
 
   @override
@@ -143,6 +160,7 @@ final class const WireNode({
       identical(this, other) ||
       other is WireNode &&
           key == other.key &&
+          _stringListEquals(dependencies, other.dependencies) &&
           isAsync == other.isAsync &&
           isAction == other.isAction &&
           topologicalLevel == other.topologicalLevel &&
@@ -155,6 +173,7 @@ final class const WireNode({
   @override
   int get hashCode => Object.hash(
     key,
+    Object.hashAll(dependencies),
     isAsync,
     isAction,
     topologicalLevel,

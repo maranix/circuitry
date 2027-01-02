@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:circuitry_devtools_extension/src/models/circuit_status.dart';
 
 /// Immutable model representing an active or recent [Circuit] summary
@@ -25,7 +27,8 @@ final class const CircuitSummary({
   final CircuitLifecycleStatus status = CircuitLifecycleStatus.ready,
 }) {
   /// Number of wires registered but not yet initialized.
-  int get uninitializedWireCount => wireCount - initializedWireCount;
+  int get uninitializedWireCount =>
+      math.max(0, wireCount - initializedWireCount);
 
   /// Parses a [CircuitSummary] from a JSON map using pattern matching.
   factory fromJson(Map<String, Object?> json) {

@@ -1,5 +1,26 @@
 # Decisions
 
+## 2027-01-02: Analyzer Plugin Package-Origin Resolution, MultiAnalysisRule, and Internalized AST Helpers
+
+- **Status:** agreed
+- **Choice:** Internalize `src/utils/wire_analysis_utils.dart` (removing it from `circuitry_analyzer_plugin.dart`), verify declaring package URI (`package:circuitry/` or `package:circuitry_flutter/`) and resolved `WireTag` identity instead of name/source strings, read resolved `typeArgumentTypes`, skip conditional/opaque collection elements and `InvalidType`, exclude `async*` generators, and convert `circuitry_prefer_trigger_wire` to `MultiAnalysisRule` so `AsyncWire<T extends CircuitAction>` accurately notes `TriggerWire` is synchronous-only.
+- **Reason:** Prevents false positives on unrelated classes, prefixed imports, dot-shorthand/aliased/dynamic tags, `IfElement`/`ForElement`/`NullAwareElement`, `Stream` generators, and unresolved types during editing, and avoids locking internal AST helpers to public semver or giving uncompilable `AsyncWire` fix guidance.
+- **Alternative:** Exporting `wire_analysis_utils.dart` publicly (unnecessary API surface) or keeping a single `LintCode` with a misleading `TriggerWire` replacement hint for `AsyncWire`.
+
+## 2027-01-02: Remove Deprecated `circuitry_devtools_extension` Wrappers and Drop `circuitry` Dependency
+
+- **Status:** agreed
+- **Choice:** Remove `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` (`lib/src/registration.dart` and `test/registration_test.dart`) and drop `circuitry` from `packages/circuitry_devtools_extension/pubspec.yaml`, leaving `lib/circuitry_devtools_extension.dart` as a doc-only library entry point.
+- **Reason:** Eliminates the `dev_dependencies` import trap entirely and decouples DevTools extension releases from `circuitry` version bumps.
+- **Alternative:** Retaining the deprecated wrappers and tight `circuitry: ^0.5.2` dependency.
+
+## 2027-01-02: DevTools Direct Web Parsing, Leaf-Weighted Critical Path, and Inherited Host Theme
+
+- **Status:** agreed
+- **Choice:** Remove Flutter foundation `compute()` wrappers from `VmCircuitryServiceClient` and `DevToolsToolbar` (calling `CircuitGraphData.fromJson`, `toMermaid`, `toJson`, and `toSvg` directly), remove the nested `MaterialApp` inside `DevToolsExtension` so the extension inherits DevTools's light/dark theme, weight `computeCriticalPath()` by each node's own `effectiveDurationMs` with exact `computeCriticalPathEdges()`, and gate `CircuitryDevToolsScreen` pane rebuilds behind a value-equality `_SelectorBuilder<T>` with one `ChangeNotifier` owner.
+- **Reason:** On Flutter Web, `compute()` executes `await null; return callback(message);` on the main JS thread rather than spawning a worker, so `toolbar.dart`'s JSON roundtrip only added overhead. Removing the nested `MaterialApp` fixes theme desync with the host DevTools UI, leaf-weighting fixes wrong critical-path selection, and keeping one `ChangeNotifier` owner with `_SelectorBuilder` avoids parallel state drift.
+- **Alternative:** Keeping `compute()` for web builds (no worker offloading) or splitting controller state across multiple independent notifiers.
+
 ## 2027-01-02: InheritedModel _CircuitScope with taggedStates and Release-Tree-Shaken CircuitErrorView
 
 - **Status:** agreed
@@ -23,7 +44,7 @@
 
 ## 2026-12-29: Deprecate `registerCircuitryDevToolsExtension()` in Favor of `CircuitRegistry.instance.registerVmServiceExtensions()`
 
-- **Status:** agreed
+- **Status:** superseded (by 2027-01-02 Remove Deprecated `circuitry_devtools_extension` Wrappers and Drop `circuitry` Dependency)
 - **Choice:** `@Deprecated`-mark `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` in `packages/circuitry_devtools_extension` and direct users to call `CircuitRegistry.instance.registerVmServiceExtensions()` / `unregisterVmServiceExtensions()` from `package:circuitry/circuitry.dart` (re-exported by `package:circuitry_flutter/circuitry_flutter.dart`), keeping `circuitry_devtools_extension` strictly as an unimported `dev_dependency` discovered via `extension/devtools/config.yaml`.
 - **Reason:** Importing a `dev_dependency` inside `lib/` triggers `depend_on_referenced_packages`, breaking strict `flutter analyze --fatal-infos --fatal-warnings`, release builds, and `pub publish`. Because the wrapper functions only delegate to `CircuitRegistry.instance`, calling the core API directly eliminates the lint trap with zero runtime changes.
 - **Alternative:** Moving `circuitry_devtools_extension` into `dependencies` (risks bundling/pulling dev tooling transitively) or removing the functions immediately (breaking change without a deprecation cycle).
@@ -114,8 +135,8 @@
 
 - **Status:** agreed
 - **Choice:** Package and publish the DevTools Extension as an independent companion package in `packages/circuitry_devtools_extension`, containing the extension UI, `extension/devtools/` configuration, pre-built web bundle, and public registration/deregistration methods (`registerCircuitryDevToolsExtension`, `unregisterCircuitryDevToolsExtension`). Users opt into DevTools inspection by adding `circuitry_devtools_extension` to `dev_dependencies` and calling `registerCircuitryDevToolsExtension()`.
-- **Reason:** Keeps `circuitry` (~28 KB) and `circuitry_flutter` (~25 KB) ultra-lightweight runtime dependencies without forcing users to download the ~15 MB compiled web bundle. Only developers who explicitly add the extension to `dev_dependencies` download the DevTools assets, which DevTools discovers automatically from `package_config.json`.
-- **Alternative:** Bundling the precompiled web assets inside `packages/circuitry` (superseded, forced a 15 MB archive on all users) or `packages/circuitry_flutter`.
+- **Reason:** Keeps `circuitry` (~28 KB) and `circuitry_flutter` (~25 KB) ultra-lightweight runtime dependencies without forcing users to download the ~44 MB uncompressed compiled web bundle. Only developers who explicitly add the extension to `dev_dependencies` download the DevTools assets, which DevTools discovers automatically from `package_config.json`.
+- **Alternative:** Bundling the precompiled web assets inside `packages/circuitry` (superseded, forced a multi-megabyte web archive on all users) or `packages/circuitry_flutter`.
 
 ## 2026-11-24: Type-Indexed Fast-Path and Single-Hash Hot-Path Retrieval
 
@@ -126,7 +147,7 @@
 
 ## 2026-11-24: DevTools Extension Performance Overhaul (Isolates, Cached Geometry, Zero-Allocation Splines, Scoped Rebuilding)
 
-- **Status:** agreed
+- **Status:** superseded (by 2027-01-02 DevTools Direct Web Parsing, Leaf-Weighted Critical Path, and Inherited Host Theme)
 - **Choice:** Overhaul `circuitry_devtools_extension` performance by:
   1. Offloading graph JSON deserialization and multi-format exporters (Mermaid, JSON schema, SVG markup) to background isolates via Flutter foundation `compute()`.
   2. Pre-computing and caching DAG layout geometry in `_DagCanvasLayout`, eliminating runtime `Path` and `Paint` allocations during pan/zoom gestures at 60/120 FPS.

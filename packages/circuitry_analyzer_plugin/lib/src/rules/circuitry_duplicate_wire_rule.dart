@@ -3,6 +3,7 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:circuitry_analyzer_plugin/src/utils/wire_analysis_utils.dart';
 
@@ -61,7 +62,12 @@ class _CircuitryDuplicateWireVisitor(final AnalysisRule rule)
     for (final element in wiresList.elements) {
       if (element is! Expression) continue;
       final wire = extractWireDeclaration(element);
-      if (wire == null) continue;
+      if (wire == null ||
+          wire.outputType is InvalidType ||
+          wire.outputType is DynamicType ||
+          wire.tag.isOpaque) {
+        continue;
+      }
 
       final key = wire.key;
       if (seenKeys.containsKey(key)) {

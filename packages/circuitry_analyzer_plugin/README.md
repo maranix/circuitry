@@ -2,7 +2,7 @@
 
 First-party Dart Analysis Server plugin providing static Directed Acyclic Graph (DAG) validation, safety checks, and best practice warnings for the Circuitry ecosystem.
 
-Built on Dart's official [`analysis_server_plugin`](https://pub.dev/packages/analysis_server_plugin) framework (Dart 3.10+ / Flutter 3.38+).
+Built on Dart's official [`analysis_server_plugin`](https://pub.dev/packages/analysis_server_plugin) framework (Dart 3.14+).
 
 ---
 
@@ -79,12 +79,12 @@ await Circuit.build([
 ]);
 ```
 
-> **Note:** If a wire list contains spread operators (`...otherWires`) or dynamic variables, `circuitry_missing_wire` safely skips the check for that list to eliminate false positives.
+> **Note:** If a wire list contains collection control flow (`...otherWires`, `if`, `for`, `?element`), non-wire expressions, unresolved types, or wires with dynamic tags, `circuitry_missing_wire` safely skips the check for that list to eliminate false positives. When a dependency's type is provided under a different tag, the diagnostic highlights the tag argument.
 
 ---
 
 ### 3. `circuitry_prefer_trigger_wire` (Warning)
-Enforces the CircuitAction blueprint pattern: flags classes implementing `CircuitAction` that are registered via `Wire` or `AsyncWire` instead of `TriggerWire`.
+Enforces the `CircuitAction` blueprint pattern: flags classes implementing `CircuitAction` that are registered via `Wire` or `AsyncWire` instead of `TriggerWire`. Because `TriggerWire` is synchronous-only, the `AsyncWire` diagnostic advises moving async setup into an `AsyncWire` dependency injected via `TriggerWire.takes<Dep>().to(...)`.
 
 #### ❌ Bad
 ```dart
@@ -102,7 +102,7 @@ final wire = TriggerWire(() => SendEmailAction());
 ---
 
 ### 4. `circuitry_avoid_async_in_wire` (Warning)
-Warns when a synchronous `Wire(...)` factory returns a `Future<T>`, pointing the developer to use `AsyncWire<T>`.
+Warns when a synchronous `Wire(...)` factory returns a `Future<T>` or `FutureOr<T>` (including widened sync return types such as `Wire<Object>(() async => 1)`), pointing the developer to use `AsyncWire`. Excludes `async*` generators returning `Stream<T>`.
 
 #### ❌ Bad
 ```dart

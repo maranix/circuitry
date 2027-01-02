@@ -3,6 +3,7 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:circuitry_analyzer_plugin/src/utils/wire_analysis_utils.dart';
 
@@ -54,41 +55,47 @@ class _CircuitryMissingWireVisitor(final AnalysisRule rule)
   }
 
   void _checkMissingWires(ListLiteral wiresList) {
-    // If the list contains spread elements (...wires) or non-wire expressions,
-    // we cannot statically determine all available wires, so skip to prevent false positives.
-    for (final element in wiresList.elements) {
-      if (element is SpreadElement) return;
-      if (element is Expression && extractWireDeclaration(element) == null) {
-        return;
-      }
-    }
-
     final declaredWires = <WireDeclarationInfo>[];
     final providedKeys = <WireKeyRecord>{};
+    final providedTypes = <DartType>{};
 
     for (final element in wiresList.elements) {
-      if (element is! Expression) continue;
+      // Bail out on SpreadElement, IfElement, ForElement, NullAwareElement,
+      // non-wire expressions, unresolved output types, or dynamic output tags
+      // so conditional/dynamic providers cannot trigger false positives.
+      if (element is! Expression) return;
       final wire = extractWireDeclaration(element);
-      if (wire == null) continue;
+      if (wire == null || wire.outputType is InvalidType || wire.tag.isOpaque) {
+        return;
+      }
 
       declaredWires.add(wire);
       providedKeys.add(wire.key);
+      providedTypes.add(wire.outputType);
     }
 
     for (final wire in declaredWires) {
+      final reportedMissing = <WireKeyRecord>{};
       for (final dep in wire.dependencies) {
-        if (!providedKeys.contains(dep.key)) {
-          final targetNode = dep.sourceNode is AstNode
-              ? dep.sourceNode as AstNode
-              : wire.node;
-          rule.reportAtNode(
-            targetNode,
-            arguments: [
-              dep.key.displayString,
-              wire.outputType.getDisplayString(),
-            ],
-          );
+        if (dep.type is InvalidType ||
+            dep.type is DynamicType ||
+            dep.tag.isOpaque) {
+          continue;
         }
+        final key = dep.key;
+        if (providedKeys.contains(key) || !reportedMissing.add(key)) {
+          continue;
+        }
+        final tagNode = dep.tagNode;
+        final targetNode = (tagNode != null && providedTypes.contains(dep.type))
+            ? tagNode
+            : (dep.sourceNode is AstNode
+                  ? dep.sourceNode as AstNode
+                  : wire.node);
+        rule.reportAtNode(
+          targetNode,
+          arguments: [key.displayString, wire.outputType.getDisplayString()],
+        );
       }
     }
   }
