@@ -19,10 +19,9 @@ enum CircuitLifecycleStatus {
     required int wireCount,
     required int initializedWireCount,
     bool hasFailed = false,
-  }) => switch ((isDisposed, hasFailed, wireCount)) {
-    (true, _, _) => .disposed,
-    (_, true, _) => .failed,
-    (_, _, 0) => .building,
+  }) => switch ((isDisposed, hasFailed)) {
+    (true, _) => .disposed,
+    (_, true) => .failed,
     _ => .ready,
   };
 
