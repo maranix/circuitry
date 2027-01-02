@@ -49,8 +49,6 @@ export 'src/circuit.dart';
 
 export 'src/exceptions.dart';
 
-export 'src/extensions.dart';
-
 export 'src/introspection.dart' hide CircuitIntrospectionImpl;
 
 export 'src/registry.dart';
