@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Breaking Changes (Re-exported from `circuitry`)
+- **`AsyncInitializationException`**: Async wave resolution now uses `Future.wait(eagerError: false)` so all in-flight wires settle before reverse-wave rollback, throwing a single `AsyncInitializationException` (`waveLevel`, `keys`, `errors`, `stackTraces`, `rollbackErrors`, and formatted `toString()`).
+- **Read-Only `CircuitGraphView`**: `Circuit.graph` now exposes the read-only `CircuitGraphView` interface; `CircuitGraph` remains internal and immutable after `compile()`.
+- **Narrowed Builder `.to<T>`**: Dropped `K extends Enum` from `.to<T>(..., {Enum? tag})` so single explicit type arguments compile.
+- **Empty Graph `maxLevel == -1`**: `CircuitGraphView.maxLevel` and `CircuitIntrospection.maxWaveLevel` now return `-1` for empty graphs instead of `0`; `wiresAtLevel`/`asyncWiresAtLevel` throw `RangeError` for out-of-range indices.
+
+### Features
+- **`InheritedModel` `_CircuitScope`**: Switched `_CircuitScope` to `InheritedModel<Object>` with `taggedStates` as the single source of truth and memoized merges, isolating rebuilds per tag (or untagged scope).
+- **`CircuitErrorView`**: Added a pure-widgets (zero Material dependency) error view gated strictly behind `kDebugMode` so profile/release builds tree-shake all dependency details and render a minimal fallback.
+
+### Fixes
+- Preserve same-tag lexical shadowing during `CircuitBuilding` and `CircuitFailure` instead of leaking an outer ready ancestor circuit.
+- Report async `circuit.dispose()` failures via `FlutterError.reportError` instead of discarding them.
+- Snapshot `_lastWires` in `CircuitProvider` to detect in-place mutation of caller-owned wire lists.
+- Guard `didUpdateWidget` `CircuitBuilding` listener microtasks against duplicate/stale transitions and remove the redundant `setState` call.
+- Distinguish absent, `CircuitBuilding`, and `CircuitFailure` states in `CircuitProvider.of` `StateError` messages (omitting error details outside `kDebugMode`).
+
+### Cleanup
+- Collapsed `_CircuitWireProvider` + `_CircuitWireStateful` into a single `StatefulWidget` hop.
+- Modernized `CircuitBuilder.tagged` (`const new tagged`) and improved `CircuitReady.toString()`.
+- Fixed inline-wire and `LoggerService.wire` traps in README/example, documented `listener` `BuildContext` and `Wire` recipe identity/isolation semantics, and tightened `example/analysis_options.yaml`.
+
 ## 0.5.2
 
 ### Fixes
