@@ -1185,6 +1185,100 @@ void main() {
       );
     });
 
+    test('re-entrant dispose inside sync factory reports sync and async onDispose errors to zone', () async {
+      final syncError = StateError('reentrant sync dispose failed');
+      const asyncError = FormatException('reentrant async dispose failed');
+
+      Future<void> runCase({required bool throwAsync}) async {
+        final reported = <Object>[];
+        final done = Completer<void>();
+        Future<void>? pendingDispose;
+        late final Circuit circuit;
+
+        Future<int> failingAsyncDispose(DatabaseService _) =>
+            Future<int>.error(asyncError);
+
+        circuit = await Circuit.build([
+          Wire(
+            () {
+              pendingDispose = circuit.dispose();
+              return DatabaseService('reentrant-err.db');
+            },
+            onDispose: throwAsync
+                ? failingAsyncDispose
+                : (_) => throw syncError,
+          ),
+        ]);
+
+        final db = runZonedGuarded(() => circuit.get<DatabaseService>(), (
+          error,
+          _,
+        ) {
+          reported.add(error);
+          if (!done.isCompleted) done.complete();
+        });
+        await pendingDispose;
+        await done.future.timeout(const Duration(seconds: 2));
+
+        expect(db?.path, equals('reentrant-err.db'));
+        expect(circuit.isDisposed, isTrue);
+        expect(circuit.isInitialized<DatabaseService>(), isFalse);
+        expect(reported, equals([throwAsync ? asyncError : syncError]));
+      }
+
+      await runCase(throwAsync: false);
+      await runCase(throwAsync: true);
+    });
+
+    test('late-resolving AsyncWire reports onDispose error to zone after external dispose', () async {
+      final gate = Completer<void>();
+      final lateDisposeError = StateError('late async dispose failed');
+      final reported = <Object>[];
+      final errorSeen = Completer<void>();
+      var disposedCalled = false;
+      Circuit? buildingCircuit;
+
+      final buildResult = runZonedGuarded(
+        () async {
+          final buildFuture = Circuit.build([
+            AsyncWire(
+              () async {
+                await gate.future;
+                return DatabaseService('late.db');
+              },
+              onDispose: (_) async {
+                disposedCalled = true;
+                throw lateDisposeError;
+              },
+            ),
+          ], debugTag: 'late_dispose_test');
+
+          // Yield once so onCircuitBuilding registers the in-flight circuit.
+          await Future<void>.delayed(Duration.zero);
+          final descriptor = CircuitRegistry.instance.descriptors.singleWhere(
+            (d) => d.debugTag == 'late_dispose_test',
+          );
+          buildingCircuit = CircuitRegistry.instance.getCircuit(descriptor.id);
+          await buildingCircuit!.dispose();
+          gate.complete();
+          await buildFuture;
+          await errorSeen.future.timeout(const Duration(seconds: 2));
+        },
+        (error, _) {
+          reported.add(error);
+          if (!errorSeen.isCompleted) errorSeen.complete();
+        },
+      );
+
+      await buildResult;
+
+      expect(buildingCircuit, isNotNull);
+      expect(buildingCircuit!.isDisposed, isTrue);
+      expect(buildingCircuit!.isInitialized<DatabaseService>(), isFalse);
+      expect(disposedCalled, isTrue);
+      expect(reported, equals([same(lateDisposeError)]));
+    });
+
     test(
       'get and getTagged throw DisposedCircuitException after disposal',
       () async {

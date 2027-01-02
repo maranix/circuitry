@@ -89,22 +89,33 @@ final class Circuit._(final CircuitGraph _graph) {
           debugTag: debugTag,
         );
       }
-      final rollbackErrors = <WireDisposalError>[];
+      DisposalException? rollbackDisposalError;
       try {
         await circuit.dispose();
-      } on DisposalException catch (disposalError) {
-        rollbackErrors.addAll(disposalError.entries);
-      } catch (_) {
-        // Suppress unexpected non-DisposalException rollback errors so original build failure is preserved.
+      } on DisposalException catch (disposalError, disposalStackTrace) {
+        if (error is AsyncInitializationException) {
+          rollbackDisposalError = disposalError;
+        } else {
+          // Preserve the original non-AsyncInitializationException build error
+          // while forwarding the full DisposalException (keys + waveLevels).
+          Zone.current.handleUncaughtError(disposalError, disposalStackTrace);
+        }
+      } catch (rollbackError, rollbackStackTrace) {
+        // Non-DisposalException thrown by circuit.dispose() itself (wire
+        // onDispose failures are already wrapped in DisposalException).
+        Zone.current.handleUncaughtError(rollbackError, rollbackStackTrace);
       }
-      if (error is AsyncInitializationException && rollbackErrors.isNotEmpty) {
+      if (error is AsyncInitializationException &&
+          rollbackDisposalError != null &&
+          rollbackDisposalError.entries.isNotEmpty) {
+        final entries = rollbackDisposalError.entries;
         throw AsyncInitializationException(
-          '${error.message} (${rollbackErrors.length} rollback disposal error(s))',
+          '${error.message} (${entries.length} rollback disposal error(s))',
           waveLevel: error.waveLevel,
           keys: error.keys,
           errors: error.errors,
           stackTraces: error.stackTraces,
-          rollbackErrors: .unmodifiable(rollbackErrors),
+          rollbackErrors: .unmodifiable(entries),
         );
       }
       rethrow;
@@ -197,15 +208,24 @@ final class Circuit._(final CircuitGraph _graph) {
         ),
       };
       // If the factory re-entrantly called dispose(), do not cache an
-      // undisposed instance on the disposed circuit; best-effort dispose it.
+      // undisposed instance on the disposed circuit; best-effort dispose it
+      // and route any disposal failure to the current zone instead of dropping it.
       if (_isDisposed) {
+        final zone = Zone.current;
         try {
           final disposed = wire.disposeInstance(instance);
-          if (disposed is Future<void>) {
-            unawaited(disposed.catchError((Object _) {}));
+          if (disposed is Future<Object?>) {
+            unawaited(
+              disposed.then<void>(
+                (_) {},
+                onError: (Object error, StackTrace stackTrace) {
+                  zone.handleUncaughtError(error, stackTrace);
+                },
+              ),
+            );
           }
-        } catch (_) {
-          // Suppress disposal errors for a late re-entrantly disposed instance.
+        } catch (error, stackTrace) {
+          zone.handleUncaughtError(error, stackTrace);
         }
         return instance;
       }
@@ -237,11 +257,13 @@ final class Circuit._(final CircuitGraph _graph) {
           try {
             final instance = await wire.connect(this);
             if (_isDisposed) {
-              // Avoid caching an instance if dispose() ran while awaiting.
+              // Avoid caching an instance if dispose() ran while awaiting;
+              // route teardown failures to the zone without turning them into
+              // AsyncInitializationException failures.
               try {
                 await wire.disposeInstance(instance);
-              } catch (_) {
-                // Suppress disposal errors during teardown of late-resolving wire.
+              } catch (error, stackTrace) {
+                Zone.current.handleUncaughtError(error, stackTrace);
               }
               return;
             }
