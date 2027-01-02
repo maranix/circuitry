@@ -249,7 +249,11 @@ final class _CircuitIntrospectionSnapshot._({
     void writeNode(WireDescriptor descriptor, {String indent = '  '}) {
       final id = nodeIds[descriptor.key]!;
       final label = labels[descriptor.key]!;
-      buffer.writeln('$indent$id["$label"]');
+      if (descriptor.isAction) {
+        buffer.writeln('$indent$id(["$label"])');
+      } else {
+        buffer.writeln('$indent$id["$label"]');
+      }
     }
 
     if (groupByWave) {
@@ -286,12 +290,27 @@ final class _CircuitIntrospectionSnapshot._({
       buffer.writeln(
         '  classDef uninitialized fill:#fff3cd,stroke:#ffc107,stroke-width:2px;',
       );
+      final hasActions = _wires.any((w) => w.isAction);
+      if (hasActions) {
+        buffer.writeln(
+          '  classDef actionInitialized fill:#d1f2eb,stroke:#0d9488,stroke-width:2px;',
+        );
+        buffer.writeln(
+          '  classDef actionUninitialized fill:#f0fdfa,stroke:#0d9488,stroke-width:2px,stroke-dasharray: 5 5;',
+        );
+      }
 
       for (final descriptor in _wires) {
         final id = nodeIds[descriptor.key]!;
-        final statusClass = descriptor.isInitialized
-            ? 'initialized'
-            : 'uninitialized';
+        final statusClass = switch ((
+          descriptor.isAction,
+          descriptor.isInitialized,
+        )) {
+          (true, true) => 'actionInitialized',
+          (true, false) => 'actionUninitialized',
+          (false, true) => 'initialized',
+          (false, false) => 'uninitialized',
+        };
         buffer.writeln('  class $id $statusClass;');
       }
     }

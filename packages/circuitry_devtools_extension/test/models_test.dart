@@ -218,7 +218,54 @@ void main() {
       expect(mermaid, contains('wire_B --> wire_D'));
       expect(mermaid, contains('wire_C --> wire_D'));
       expect(mermaid, contains('classDef initialized'));
+      expect(mermaid, isNot(contains('classDef actionInitialized')));
     });
+
+    test(
+      'toMermaid styles action nodes with stadium shape and teal classes',
+      () {
+        const actionWire = WireNode(
+          key: 'SendEmailAction',
+          dependencies: ['A'],
+          isAsync: false,
+          isAction: true,
+          topologicalLevel: 1,
+          isInitialized: false,
+        );
+        const initActionWire = WireNode(
+          key: 'LogAction',
+          dependencies: [],
+          isAsync: false,
+          isAction: true,
+          topologicalLevel: 0,
+          isInitialized: true,
+        );
+        final actionGraph = CircuitGraphData(
+          id: 'circuit_actions',
+          isDisposed: false,
+          wireCount: 3,
+          wires: [graph.wires.first, initActionWire, actionWire],
+          waves: {
+            0: [graph.wires.first, initActionWire],
+            1: [actionWire],
+          },
+          maxWaveLevel: 1,
+          topologicalOrder: ['A', 'LogAction', 'SendEmailAction'],
+        );
+
+        final mermaid = actionGraph.toMermaid();
+        expect(mermaid, contains('wire_A["A"]'));
+        expect(mermaid, contains('wire_LogAction(["LogAction"])'));
+        expect(mermaid, contains('wire_SendEmailAction(["SendEmailAction"])'));
+        expect(mermaid, contains('classDef actionInitialized '));
+        expect(mermaid, contains('classDef actionUninitialized '));
+        expect(mermaid, contains('class wire_LogAction actionInitialized;'));
+        expect(
+          mermaid,
+          contains('class wire_SendEmailAction actionUninitialized;'),
+        );
+      },
+    );
 
     test('exports valid SVG markup with nodes and spline paths', () {
       final svg = graph.toSvg();

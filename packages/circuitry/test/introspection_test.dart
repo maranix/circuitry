@@ -695,5 +695,34 @@ void main() {
         expect(actionJson['isAction'], isTrue);
       },
     );
+
+    test('toMermaid styles TriggerWire nodes with stadium shape and action classes', () async {
+      final circuit = await Circuit.build([
+        Wire(ConfigService.new),
+        TriggerWire.takes<ConfigService>().to((_) => _SampleAction()),
+      ]);
+
+      final beforeMermaid = circuit.inspect().toMermaid();
+      expect(beforeMermaid, contains('wire_ConfigService["ConfigService"]'));
+      expect(beforeMermaid, contains('wire__SampleAction(["_SampleAction"])'));
+      expect(beforeMermaid, contains('classDef actionInitialized '));
+      expect(beforeMermaid, contains('classDef actionUninitialized '));
+      expect(
+        beforeMermaid,
+        contains('class wire__SampleAction actionUninitialized;'),
+      );
+      expect(
+        beforeMermaid,
+        contains('class wire_ConfigService uninitialized;'),
+      );
+
+      circuit.get<_SampleAction>();
+      final afterMermaid = circuit.inspect().toMermaid();
+      expect(
+        afterMermaid,
+        contains('class wire__SampleAction actionInitialized;'),
+      );
+      expect(afterMermaid, contains('class wire_ConfigService initialized;'));
+    });
   });
 }
