@@ -6,12 +6,22 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:circuitry_analyzer_plugin/src/utils/wire_analysis_utils.dart';
 
-/// Warns when a class implementing `CircuitAction` is wired using `Wire` or `AsyncWire` instead of `TriggerWire`.
-final class CircuitryPreferTriggerWireRule() extends AnalysisRule {
+/// Warns when a class implementing `CircuitAction` is wired using `Wire` or
+/// `AsyncWire` instead of `TriggerWire`.
+final class CircuitryPreferTriggerWireRule() extends MultiAnalysisRule {
   static const LintCode code = LintCode(
     'circuitry_prefer_trigger_wire',
     "The type '{0}' implements 'CircuitAction' and should be registered using 'TriggerWire'.",
     correctionMessage: "Use 'TriggerWire' or 'TriggerWire.takes' instead.",
+    uniqueName: 'LintCode.circuitry_prefer_trigger_wire',
+    severity: .WARNING,
+  );
+
+  static const LintCode asyncCode = LintCode(
+    'circuitry_prefer_trigger_wire',
+    "The type '{0}' implements 'CircuitAction' and should be registered using 'TriggerWire', which is synchronous-only.",
+    correctionMessage: "Move async setup into an 'AsyncWire' dependency and inject it via 'TriggerWire.takes<Dep>().to(...)'.",
+    uniqueName: 'LintCode.circuitry_prefer_trigger_wire_async',
     severity: .WARNING,
   );
 
@@ -22,7 +32,7 @@ final class CircuitryPreferTriggerWireRule() extends AnalysisRule {
       );
 
   @override
-  DiagnosticCode get diagnosticCode => code;
+  List<DiagnosticCode> get diagnosticCodes => const [code, asyncCode];
 
   @override
   void registerNodeProcessors(
@@ -35,7 +45,7 @@ final class CircuitryPreferTriggerWireRule() extends AnalysisRule {
   }
 }
 
-class _CircuitryPreferTriggerWireVisitor(final AnalysisRule rule)
+class _CircuitryPreferTriggerWireVisitor(final MultiAnalysisRule rule)
     extends SimpleAstVisitor<void> {
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
@@ -54,6 +64,9 @@ class _CircuitryPreferTriggerWireVisitor(final AnalysisRule rule)
     if (!wire.isTriggerWire && isCircuitAction(wire.outputType)) {
       rule.reportAtNode(
         wire.node,
+        diagnosticCode: wire.kind == .asynchronous
+            ? CircuitryPreferTriggerWireRule.asyncCode
+            : CircuitryPreferTriggerWireRule.code,
         arguments: [wire.outputType.getDisplayString()],
       );
     }
