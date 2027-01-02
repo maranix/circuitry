@@ -1,0 +1,18 @@
+name: flutter_analytics_dashboard
+description: Multi-tenant analytics dashboard example showcasing scoped deferred initialization, same-tag shadowing, and live DAG introspection with Circuitry.
+publish_to: 'none'
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  circuitry_flutter:
+    path: ../../packages/circuitry_flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
