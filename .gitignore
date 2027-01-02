@@ -30,6 +30,8 @@ migrate_working_dir/
 /build/
 packages/*/build/
 packages/*/.dart_tool/
+examples/*/build/
+examples/*/.dart_tool/
 pubspec.lock
 
 # Documentation website (VitePress)
