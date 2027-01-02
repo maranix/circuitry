@@ -2,8 +2,6 @@ import 'package:circuitry/circuitry.dart';
 import 'package:circuitry/src/graph.dart';
 import 'package:test/test.dart';
 
-enum Environment { dev, prod }
-
 enum _ChainTag {
   n0,
   n1,
@@ -171,12 +169,216 @@ void main() {
       expect(graph.isCompiled, isTrue);
       expect(graph.wireMap, isEmpty);
       expect(graph.levels, isEmpty);
-      expect(graph.maxLevel, equals(0));
-      expect(graph.wiresAtLevel(0), isEmpty);
-      expect(graph.asyncWiresAtLevel(0), isEmpty);
+      expect(graph.maxLevel, equals(-1));
+      expect(() => graph.wiresAtLevel(0), throwsRangeError);
+      expect(() => graph.asyncWiresAtLevel(0), throwsRangeError);
       expect(graph.reverseDependencies, isEmpty);
       expect(graph.topologicalOrder, isEmpty);
     });
+
+    test('mutating caller wire list after construction or compile does not affect graph', () {
+      final wires = <CircuitWire>[Wire(ConfigService.new)];
+      final graph = CircuitGraph(wires);
+
+      wires.add(Wire(ConfigService.new));
+      expect(graph.wires, hasLength(1));
+      expect(() => graph.validateDuplicates(), returnsNormally);
+
+      graph.compile();
+      wires.add(Wire(DatabaseService.new));
+
+      expect(graph.wires, hasLength(1));
+      expect(graph.wireMap, hasLength(1));
+      expect(graph.wireMap.containsKey((ConfigService, null)), isTrue);
+      expect(graph.wireMap.containsKey((DatabaseService, null)), isFalse);
+      expect(
+        () => graph.wires.add(Wire(OrderService.new)),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('calling compile a second time throws StateError', () {
+      final graph = CircuitGraph([Wire(ConfigService.new)])..compile();
+
+      expect(() => graph.compile(), throwsStateError);
+    });
+
+    test('wiresAtLevel and asyncWiresAtLevel return unmodifiable lists and validate bounds', () {
+      final configWire = Wire(ConfigService.new);
+      final dbWire = AsyncWire.takes<ConfigService>().to(
+        (_) async => DatabaseService(),
+      );
+      final graph = CircuitGraph([configWire, dbWire]).compile();
+
+      expect(graph.maxLevel, equals(1));
+      expect(
+        () => graph.wiresAtLevel(0).add(Wire(OrderService.new)),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => graph
+            .asyncWiresAtLevel(1)
+            .add(AsyncWire(() async => OrderService())),
+        throwsUnsupportedError,
+      );
+      expect(() => graph.wiresAtLevel(-1), throwsRangeError);
+      expect(() => graph.wiresAtLevel(graph.maxLevel + 1), throwsRangeError);
+      expect(() => graph.asyncWiresAtLevel(-1), throwsRangeError);
+      expect(
+        () => graph.asyncWiresAtLevel(graph.maxLevel + 1),
+        throwsRangeError,
+      );
+    });
+
+    test('standalone computeTopologicalLevels throws CircularDependencyException on cycle', () {
+      final graph = CircuitGraph([
+        Wire.takes<UserService>().to((_) => DatabaseService()),
+        Wire.takes<DatabaseService>().to((_) => UserService()),
+      ]);
+
+      expect(
+        () => graph.computeTopologicalLevels(),
+        throwsA(
+          isA<CircularDependencyException>().having(
+            (e) => e.cycle,
+            'cycle',
+            equals([
+              (DatabaseService, null),
+              (UserService, null),
+              (DatabaseService, null),
+            ]),
+          ),
+        ),
+      );
+    });
+
+    test('detectCycles handles disconnected components and diamond graphs without false positives', () {
+      final acyclicGraph = CircuitGraph([
+        // Component 1: diamond (Config -> Database, User -> Order)
+        Wire(ConfigService.new),
+        Wire.takes<ConfigService>().to((_) => DatabaseService()),
+        Wire.takes<ConfigService>().to((_) => UserService()),
+        Wire.takes<DatabaseService>().takes<UserService>().to(
+          (_) => OrderService(),
+        ),
+        // Component 2: independent tagged pair
+        Wire.tag(ConfigService.new, tag: _ChainTag.n0),
+        Wire.takesTagged<ConfigService, _ChainTag>(_ChainTag.n0)
+            .to((_) => DatabaseService(), tag: _ChainTag.n0),
+      ]);
+
+      expect(() => acyclicGraph.detectCycles(), returnsNormally);
+
+      final cyclicDisconnectedGraph = CircuitGraph([
+        Wire(ConfigService.new),
+        Wire.takes<UserService>().to((_) => DatabaseService()),
+        Wire.takes<DatabaseService>().to((_) => UserService()),
+      ]);
+
+      expect(
+        () => cyclicDisconnectedGraph.detectCycles(),
+        throwsA(
+          isA<CircularDependencyException>().having(
+            (e) => e.cycle,
+            'cycle',
+            equals([
+              (DatabaseService, null),
+              (UserService, null),
+              (DatabaseService, null),
+            ]),
+          ),
+        ),
+      );
+    });
+
+    test('reverseDependencies and dependenciesOf return cached unmodifiable collections', () {
+      final graph = CircuitGraph([
+        Wire(ConfigService.new),
+        Wire.takes<ConfigService>().to((_) => DatabaseService()),
+        Wire.takes<DatabaseService>().to((_) => UserService()),
+      ]).compile();
+
+      final reverse1 = graph.reverseDependencies;
+      final reverse2 = graph.reverseDependencies;
+      expect(identical(reverse1, reverse2), isTrue);
+      expect(() => reverse1[(OrderService, null)] = {}, throwsUnsupportedError);
+      expect(
+        () => reverse1[(ConfigService, null)]!.add((OrderService, null)),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => reverse1[(UserService, null)]!.add((OrderService, null)),
+        throwsUnsupportedError,
+      );
+
+      final deps1 = graph.dependenciesOf((DatabaseService, null));
+      final deps2 = graph.dependenciesOf((DatabaseService, null));
+      expect(identical(deps1, deps2), isTrue);
+      expect(() => deps1.add((OrderService, null)), throwsUnsupportedError);
+    });
+
+    test('duplicate dependency in one wire produces single entry in dependenciesOf and reverseDependencies', () {
+      final graph = CircuitGraph([
+        Wire(ConfigService.new),
+        Wire.takes<ConfigService>().takes<ConfigService>().to(
+          (_) => DatabaseService(),
+        ),
+      ]).compile();
+
+      expect(
+        graph.dependenciesOf((DatabaseService, null)),
+        equals({(ConfigService, null)}),
+      );
+      expect(
+        graph.reverseDependencies[(ConfigService, null)],
+        equals({(DatabaseService, null)}),
+      );
+      expect(
+        graph.dependentsOf((ConfigService, null)),
+        equals({(DatabaseService, null)}),
+      );
+    });
+
+    test(
+      'CircuitGraphView exposes read-only compiled graph via circuit.graph',
+      () async {
+        final circuit = await Circuit.build([
+          Wire(ConfigService.new),
+          AsyncWire.takes<ConfigService>().to((_) async => DatabaseService()),
+          Wire.takes<DatabaseService>().to((_) => UserService()),
+        ]);
+        addTearDown(circuit.dispose);
+
+        final CircuitGraphView view = circuit.graph;
+
+        expect(view.isCompiled, isTrue);
+        expect(view.wireMap, hasLength(3));
+        expect(view.levels[(UserService, null)], equals(2));
+        expect(view.maxLevel, equals(2));
+        expect(
+          view.reverseDependencies[(ConfigService, null)],
+          equals({(DatabaseService, null)}),
+        );
+        expect(
+          view.topologicalOrder,
+          equals([
+            (ConfigService, null),
+            (DatabaseService, null),
+            (UserService, null),
+          ]),
+        );
+        expect(
+          view.dependentsOf((ConfigService, null), transitive: true),
+          equals({(DatabaseService, null), (UserService, null)}),
+        );
+        expect(
+          view.dependenciesOf((UserService, null), transitive: true),
+          equals({(DatabaseService, null), (ConfigService, null)}),
+        );
+        expect(view.wiresAtLevel(0), hasLength(1));
+        expect(view.asyncWiresAtLevel(1), hasLength(1));
+      },
+    );
 
     test('reverseDependencies precomputes direct dependents for all wires', () {
       final configWire = Wire(ConfigService.new);
