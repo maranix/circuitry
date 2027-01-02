@@ -1,6 +1,16 @@
 import 'package:circuitry/src/circuit.dart';
+import 'package:circuitry/src/graph.dart';
 import 'package:circuitry/src/utils.dart';
 import 'package:circuitry/src/wire.dart';
+
+bool _wireKeyListEquals(List<WireKey> a, List<WireKey> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
 
 /// An immutable descriptor capturing the static wiring and runtime status
 /// of a single wire registered within a [Circuit].
@@ -9,6 +19,10 @@ final class const WireDescriptor({
   required final WireKey key,
 
   /// The list of dependency keys required by this wire.
+  ///
+  /// Callers constructing a [WireDescriptor] directly should pass an
+  /// unmodifiable list. [CircuitIntrospection.of] always supplies unmodifiable
+  /// lists.
   required final List<WireKey> dependencies,
 
   /// Whether this wire resolves asynchronously.
@@ -54,28 +68,35 @@ final class const WireDescriptor({
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is WireDescriptor &&
-          runtimeType == other.runtimeType &&
           key == other.key &&
+          _wireKeyListEquals(dependencies, other.dependencies) &&
           isAsync == other.isAsync &&
           isAction == other.isAction &&
           topologicalLevel == other.topologicalLevel &&
           isInitialized == other.isInitialized;
 
   @override
-  int get hashCode =>
-      Object.hash(key, isAsync, isAction, topologicalLevel, isInitialized);
+  int get hashCode => Object.hash(
+    key,
+    Object.hashAll(dependencies),
+    isAsync,
+    isAction,
+    topologicalLevel,
+    isInitialized,
+  );
 
   @override
   String toString() =>
-      'WireDescriptor(key: ${formatWireKey(key)}, level: $topologicalLevel, initialized: $isInitialized, isAsync: $isAsync)';
+      'WireDescriptor(key: ${formatWireKey(key)}, dependencies: [${dependencies.map(formatWireKey).join(', ')}], level: $topologicalLevel, initialized: $isInitialized, isAsync: $isAsync, isAction: $isAction)';
 }
 
 /// An introspection interface exposing the Directed Acyclic Graph (DAG) structure,
 /// topological wave compilation, and runtime status of a [Circuit].
 abstract interface class CircuitIntrospection {
-  /// Resolves an on-demand [CircuitIntrospection] snapshot view for [circuit].
+  /// Captures an immutable [CircuitIntrospection] snapshot of [circuit] at the
+  /// time of this call.
   static CircuitIntrospection of(Circuit circuit) =>
-      CircuitIntrospectionImpl(circuit);
+      _CircuitIntrospectionSnapshot.fromCircuit(circuit);
 
   /// All wires registered in the circuit, captured as immutable [WireDescriptor]s.
   List<WireDescriptor> get wires;
@@ -86,7 +107,8 @@ abstract interface class CircuitIntrospection {
   /// wires that depend only on level 0, and so forth.
   Map<int, List<WireDescriptor>> get waves;
 
-  /// The maximum topological wave level (depth) in the circuit graph.
+  /// The maximum topological wave level (depth) in the circuit graph, or `-1`
+  /// for an empty circuit.
   int get maxWaveLevel;
 
   /// Returns the complete topological resolution order of all wire keys.
@@ -105,89 +127,135 @@ abstract interface class CircuitIntrospection {
   Map<String, Object?> toJson();
 }
 
-/// Default on-demand implementation of [CircuitIntrospection], inspecting a live [Circuit].
-final class CircuitIntrospectionImpl(final Circuit _circuit)
-    implements CircuitIntrospection {
-  @override
-  List<WireDescriptor> get wires {
-    final result = <WireDescriptor>[];
-    for (final wire in _circuit.graph.wireMap.values) {
-      result.add(
+/// Immutable point-in-time snapshot implementation of [CircuitIntrospection].
+///
+/// Retains only the immutable [CircuitGraphView] for topology queries so live
+/// singleton instances managed by the [Circuit] are not pinned by a snapshot.
+final class _CircuitIntrospectionSnapshot._({
+  required final CircuitGraphView _graph,
+  required final List<WireDescriptor> _wires,
+  required final Map<int, List<WireDescriptor>> _waves,
+  required final int _maxWaveLevel,
+  required final List<WireKey> _topologicalOrder,
+}) implements CircuitIntrospection {
+  static final RegExp _invalidIdChars = RegExp(r'[^a-zA-Z0-9_]');
+
+  factory fromCircuit(Circuit circuit) {
+    final graph = circuit.graph;
+    final levels = graph.levels;
+    final maxLevel = graph.maxLevel;
+
+    final descriptors = <WireDescriptor>[];
+    for (final wire in graph.wireMap.values) {
+      final (isAsync, isAction) = switch (wire) {
+        Wire<Object?>() => (false, false),
+        AsyncWire<Object?>() => (true, false),
+        TriggerWire<CircuitAction>() => (false, true),
+      };
+      descriptors.add(
         WireDescriptor(
           key: wire.key,
           dependencies: wire.dependencies,
-          isAsync: wire is AsyncWire,
-          isAction: wire is TriggerWire,
-          topologicalLevel: _circuit.graph.levels[wire.key] ?? 0,
-          isInitialized: _circuit.isKeyInitialized(wire.key),
+          isAsync: isAsync,
+          isAction: isAction,
+          topologicalLevel: levels[wire.key]!,
+          isInitialized: circuit.isKeyInitialized(wire.key),
         ),
       );
     }
-    return .unmodifiable(result);
-  }
 
-  @override
-  Map<int, List<WireDescriptor>> get waves {
-    if (_circuit.graph.wireMap.isEmpty) {
-      return const <int, List<WireDescriptor>>{};
+    final List<WireDescriptor> frozenWires = .unmodifiable(descriptors);
+    final Map<int, List<WireDescriptor>> frozenWaves;
+    if (descriptors.isEmpty || maxLevel < 0) {
+      frozenWaves = const {};
+    } else {
+      final buckets = List.generate(
+        maxLevel + 1,
+        (_) => <WireDescriptor>[],
+        growable: false,
+      );
+      for (final descriptor in descriptors) {
+        buckets[descriptor.topologicalLevel].add(descriptor);
+      }
+      frozenWaves = .unmodifiable({
+        for (var i = 0; i <= maxLevel; i++)
+          i: List<WireDescriptor>.unmodifiable(buckets[i]),
+      });
     }
-    return _wavesFrom(wires);
-  }
 
-  Map<int, List<WireDescriptor>> _wavesFrom(List<WireDescriptor> descriptors) {
-    final waveMap = <int, List<WireDescriptor>>{
-      for (var i = 0; i <= _circuit.graph.maxLevel; i++) i: <WireDescriptor>[],
-    };
-
-    for (final descriptor in descriptors) {
-      waveMap[descriptor.topologicalLevel]!.add(descriptor);
-    }
-
-    return .unmodifiable(
-      waveMap.map(
-        (level, list) =>
-            MapEntry(level, List<WireDescriptor>.unmodifiable(list)),
-      ),
+    return ._(
+      graph: graph,
+      wires: frozenWires,
+      waves: frozenWaves,
+      maxWaveLevel: maxLevel,
+      topologicalOrder: graph.topologicalOrder,
     );
   }
 
   @override
-  int get maxWaveLevel => _circuit.graph.maxLevel;
+  List<WireDescriptor> get wires => _wires;
 
   @override
-  List<WireKey> get topologicalOrder => _circuit.graph.topologicalOrder;
+  Map<int, List<WireDescriptor>> get waves => _waves;
+
+  @override
+  int get maxWaveLevel => _maxWaveLevel;
+
+  @override
+  List<WireKey> get topologicalOrder => _topologicalOrder;
 
   @override
   Set<WireKey> dependenciesOf(WireKey key, {bool transitive = false}) =>
-      _circuit.graph.dependenciesOf(key, transitive: transitive);
+      _graph.dependenciesOf(key, transitive: transitive);
 
   @override
   Set<WireKey> dependentsOf(WireKey key, {bool transitive = false}) =>
-      _circuit.graph.dependentsOf(key, transitive: transitive);
+      _graph.dependentsOf(key, transitive: transitive);
+
+  static String _escapeMermaidLabel(String label) => label
+      .replaceAll('"', '#quot;')
+      .replaceAll('\r\n', ' ')
+      .replaceAll('\r', ' ')
+      .replaceAll('\n', ' ')
+      .replaceAll('[', '&#91;')
+      .replaceAll(']', '&#93;');
 
   @override
   String toMermaid({bool showStatus = true, bool groupByWave = true}) {
     final buffer = StringBuffer()..writeln('flowchart TD');
 
-    if (_circuit.graph.wireMap.isEmpty) {
+    if (_wires.isEmpty) {
       return buffer.toString().trimRight();
     }
 
-    String sanitize(WireKey key) {
+    // Assign collision-free deterministic IDs in topological order so keys
+    // whose sanitized names collide receive stable numeric suffixes (_2, _3...).
+    final nodeIds = <WireKey, String>{};
+    final labels = <WireKey, String>{};
+    final usedIds = <String>{};
+    for (final key in _topologicalOrder) {
       final formatted = formatWireKey(key);
-      return 'wire_${formatted.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_')}';
+      labels[key] = _escapeMermaidLabel(formatted);
+      final base = 'wire_${formatted.replaceAll(_invalidIdChars, '_')}';
+      var candidate = base;
+      var suffix = 2;
+      while (!usedIds.add(candidate)) {
+        candidate = '${base}_$suffix';
+        suffix++;
+      }
+      nodeIds[key] = candidate;
     }
 
     void writeNode(WireDescriptor descriptor, {String indent = '  '}) {
-      final id = sanitize(descriptor.key);
-      final label = formatWireKey(descriptor.key).replaceAll('"', r'\"');
+      final id = nodeIds[descriptor.key]!;
+      final label = labels[descriptor.key]!;
       buffer.writeln('$indent$id["$label"]');
     }
 
     if (groupByWave) {
-      for (var i = 0; i <= maxWaveLevel; i++) {
-        final levelWires = waves[i] ?? const [];
-        if (levelWires.isEmpty) continue;
+      for (var i = 0; i <= _maxWaveLevel; i++) {
+        final levelWires = _waves[i];
+        if (levelWires == null || levelWires.isEmpty) continue;
         buffer.writeln('  subgraph wave_$i ["Wave $i"]');
         for (final descriptor in levelWires) {
           writeNode(descriptor, indent: '    ');
@@ -195,16 +263,19 @@ final class CircuitIntrospectionImpl(final Circuit _circuit)
         buffer.writeln('  end');
       }
     } else {
-      for (final descriptor in wires) {
+      for (final descriptor in _wires) {
         writeNode(descriptor);
       }
     }
 
-    for (final descriptor in wires) {
-      final consumerId = sanitize(descriptor.key);
+    final emittedEdges = <(WireKey, WireKey)>{};
+    for (final descriptor in _wires) {
+      final consumerId = nodeIds[descriptor.key]!;
       for (final depKey in descriptor.dependencies) {
-        final depId = sanitize(depKey);
-        buffer.writeln('  $depId --> $consumerId');
+        if (emittedEdges.add((depKey, descriptor.key))) {
+          final depId = nodeIds[depKey]!;
+          buffer.writeln('  $depId --> $consumerId');
+        }
       }
     }
 
@@ -216,8 +287,8 @@ final class CircuitIntrospectionImpl(final Circuit _circuit)
         '  classDef uninitialized fill:#fff3cd,stroke:#ffc107,stroke-width:2px;',
       );
 
-      for (final descriptor in wires) {
-        final id = sanitize(descriptor.key);
+      for (final descriptor in _wires) {
+        final id = nodeIds[descriptor.key]!;
         final statusClass = descriptor.isInitialized
             ? 'initialized'
             : 'uninitialized';
@@ -229,24 +300,13 @@ final class CircuitIntrospectionImpl(final Circuit _circuit)
   }
 
   @override
-  Map<String, Object?> toJson() {
-    // Build the descriptor snapshot once; `wires` and `waves` each construct a
-    // fresh list of descriptors, so deriving both from a single snapshot avoids
-    // tripling the work on large graphs.
-    final descriptors = wires;
-    final waveMap = descriptors.isEmpty
-        ? const <int, List<WireDescriptor>>{}
-        : _wavesFrom(descriptors);
-    return {
-      'wires': descriptors.map((w) => w.toJson()).toList(),
-      'waves': waveMap.map(
-        (level, waveWires) => MapEntry(
-          level.toString(),
-          waveWires.map((w) => w.toJson()).toList(),
-        ),
-      ),
-      'maxWaveLevel': maxWaveLevel,
-      'topologicalOrder': topologicalOrder.map(formatWireKey).toList(),
-    };
-  }
+  Map<String, Object?> toJson() => {
+    'wires': _wires.map((w) => w.toJson()).toList(),
+    'waves': {
+      for (final MapEntry(:key, :value) in _waves.entries)
+        key.toString(): value.map((w) => w.toJson()).toList(),
+    },
+    'maxWaveLevel': _maxWaveLevel,
+    'topologicalOrder': _topologicalOrder.map(formatWireKey).toList(),
+  };
 }

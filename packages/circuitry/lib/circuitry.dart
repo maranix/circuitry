@@ -47,7 +47,7 @@ export 'src/exceptions.dart';
 
 export 'src/graph.dart' show CircuitGraphView;
 
-export 'src/introspection.dart' hide CircuitIntrospectionImpl;
+export 'src/introspection.dart';
 
 export 'src/registry.dart';
 
