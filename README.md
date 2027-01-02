@@ -176,10 +176,10 @@ class MainScreen extends StatelessWidget {
 
 - **Zero Codegen on Dart 3.14+**: No `build_runner` or reflection—uses primary constructors, switch expressions, and `(Type, Enum?)` record tuple keys with a type-indexed fast path for untagged `circuit.get<T>()` lookups.
 - **DAG Validation & Runtime Cycle Detection**: `Circuit.build(wires)` validates the graph before instantiating singletons—throwing `DuplicateWireException`, `MissingWireException`, or `CircularDependencyException` (with exact cycle paths).
-- **Parallel Wave Resolution & Reverse-Wave Disposal**: `AsyncWire<T>` resolves concurrently wave-by-wave via `Future.wait(eagerError: true)` with immediate rollback on failure; `circuit.dispose()` tears down active instances in reverse topological order (`leaves -> roots`), aggregating errors into `DisposalException`.
-- **Type-Safe Chaining & Action Blueprints**: Chain dependencies with `.takes<A>()` / `.takesTagged<B, K>(tag)` and constructor tear-offs (`.to(UserService.new)`). `TriggerWire<T extends CircuitAction>` lazily evaluates and retains callable action singletons for zero-churn invocations.
+- **Parallel Wave Resolution & Reverse-Wave Disposal**: `AsyncWire<T>` resolves concurrently wave-by-wave via `Future.wait(eagerError: false)`, settling all in-flight wires before rolling back initialized instances in reverse topological order and throwing `AsyncInitializationException` with all wave failures; `circuit.dispose()` tears down active instances in reverse topological order (`leaves -> roots`), aggregating errors into `DisposalException`.
+- **Type-Safe Chaining & Action Blueprints**: Chain dependencies with `.takes<A>()` / `.takesTagged<B, K>(tag)` and constructor tear-offs (`.to(UserService.new)`). `Wire.tag` / `takesTagged` infer `K` from the enum argument (dot-shorthands require an explicit concrete enum context type), and builder `.to<T>` accepts `{Enum? tag}` so single explicit type arguments compile. `TriggerWire<T extends CircuitAction>` lazily evaluates and retains callable action singletons for zero-churn invocations.
 - **Scoped Flutter Integration**: `CircuitProvider` manages async build lifecycles, `didUpdateWidget` epoch race prevention, unmount disposal, and O(1) tagged ancestor lookups (`Map<Enum, Circuit>`). `CircuitBuilder<T>` localizes dependency reads to leaf widgets.
-- **Zero-Overhead Introspection, DevTools & Static Analysis**: On-demand `circuit.inspect()` (`dependentsOf`, `dependenciesOf`, `topologicalOrder`, `toMermaid()`, `toJson()`) tree-shakes away when unused. Debug-only `CircuitRegistry` exposes VM Service endpoints (`ext.circuitry.*`) with zero overhead in profile/release, paired with the opt-in `circuitry_devtools_extension` UI bundle (`dev_dependencies`). `circuitry_analyzer_plugin` shifts duplicate key, missing wire, `CircuitAction`, and async-`Wire` checks to edit time (cycle detection remains runtime-only).
+- **Zero-Overhead Introspection, DevTools & Static Analysis**: `Circuit.graph` exposes read-only `CircuitGraphView` (`maxLevel == -1` on empty graphs, lazy `reverseDependencies`), and `circuit.inspect()` returns an immutable point-in-time snapshot (`dependentsOf`, `dependenciesOf`, `topologicalOrder`, `toMermaid()`, `toJson()`) that tree-shakes away when unused. Debug-only `CircuitRegistry` tracks `CircuitStatus` and exposes VM Service endpoints (`ext.circuitry.*`, gated by `CircuitRegistry.instance.isEnabled`) with zero overhead in profile/release, paired with the opt-in `circuitry_devtools_extension` UI bundle (`dev_dependencies`). `circuitry_analyzer_plugin` shifts duplicate key, missing wire, `CircuitAction`, and async-`Wire` checks to edit time (cycle detection remains runtime-only).
 
 ---
 
@@ -285,7 +285,7 @@ plugins:
    - **`circuitry_prefer_trigger_wire`**: Enforces `TriggerWire` for domain services implementing `CircuitAction`.
    - **`circuitry_avoid_async_in_wire`**: Warns when synchronous `Wire` closures return a `Future<T>`.
 
-> **Note:** Static circular dependency detection is **not** performed by the analyzer plugin. Cycles are detected at runtime during `Circuit.build(wires)` / `CircuitGraph.compile()`, which throws `CircularDependencyException` with the exact cycle path.
+> **Note:** Static circular dependency detection is **not** performed by the analyzer plugin. Cycles are detected at runtime during `Circuit.build(wires)`, which throws `CircularDependencyException` with the exact cycle path.
 
 ---
 
@@ -305,7 +305,7 @@ circuitry/
 │   │   │   └── retrieval_benchmark.dart
 │   │   ├── lib/
 │   │   │   ├── circuitry.dart     # Public barrel export
-│   │   │   └── src/               # Core engine implementation (circuit, graph, wire, registry, utils, extensions)
+│   │   │   └── src/               # Core engine implementation (circuit, exceptions, graph, introspection, registry, utils, wire)
 │   │   └── test/                  # Unit tests for DAG, waves, laziness, disposal, and registry
 │   ├── circuitry_analyzer_plugin/ # First-party Dart Analysis Server plugin
 │   │   ├── lib/

@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Breaking Changes
+- **Collect-All Async Wave Resolution**: `_resolveAsyncWaves` now uses `Future.wait(eagerError: false)` so all in-flight wires settle before reverse-wave rollback, throwing a single `AsyncInitializationException` (with `keys`, `errors`, `stackTraces`, and formatted `toString()`) for one or more wave failures.
+- **Empty Graph `maxLevel`**: `CircuitGraphView.maxLevel` and `CircuitIntrospection.maxWaveLevel` now return `-1` for empty graphs instead of `0`; `wiresAtLevel`/`asyncWiresAtLevel` throw `RangeError` for out-of-range indices.
+- **Read-Only `CircuitGraphView`**: `Circuit.graph` now returns the read-only `CircuitGraphView` interface while `CircuitGraph` stays internal and immutable after `compile()`.
+- **Narrowed Builder `.to<T>`**: Dropped `K extends Enum` from `.to<T>(..., {Enum? tag})` so single explicit type arguments compile (trading off dot-shorthands on `.to`).
+- **Disabled `handleGetCircuits` Response**: `CircuitRegistry.handleGetCircuits` now returns a `ServiceExtensionResponse.error` when disabled or outside debug mode instead of an empty list.
+
+### Fixes
+- Guard `computeTopologicalLevels()` against cycles even when called directly; trim and freeze runtime cycle paths.
+- Fix `WireDescriptor` equality and `hashCode` to include `dependencies`.
+- Make `CircuitIntrospection.of(circuit)` a true immutable point-in-time snapshot of `isInitialized` without retaining live instances or affecting `forceResolveWire`.
+- Assign collision-free deterministic node IDs, escape labels, and deduplicate edges in `toMermaid()`.
+- Deduplicate identical dependency keys in wire builders; guard re-entrant `dispose()` during sync resolution; await in-flight `_disposeFuture` on concurrent `dispose()`.
+- Include optional `keys` and full per-failure stack-trace formatting in `DisposalException.toString()`.
+- Harden `CircuitRegistry` with `_CircuitEntry`, `CircuitStatus` (`building`, `ready`, `failed`, `disposed`), `isEnabled` (deprecating `areExtensionsRegistered`), non-`ready` and ambiguous-key guards in `forceResolveWire`, and proper unexpected-error propagation in `registerVmServiceExtensions()`.
+
+### Performance
+- Store untagged singletons exclusively in `_untaggedInstances` with `_nullSentinel` (eliminating duplicate writes into `_instances`).
+- Compute `reverseDependencies` lazily on first access so uninspected release builds pay zero compile-time cost.
+- Switch graph DFS/BFS traversals to iterative loops and precompute `toMermaid()` IDs/labels in a single pass.
+
+### Cleanup
+- Merge `src/extensions.dart` (`WireKeyFormatting`) into `src/wire.dart` and share `_WireBuilderBase` across builders.
+- Share `benchmark/_harness.dart`, fix benchmark DAG counts, and modernize `example/main.dart`.
+
 ## 0.5.2
 
 ### Performance
@@ -36,7 +63,7 @@
     - `ext.circuitry.getCircuits`: Lists all active circuits, descriptors, and metadata.
     - `ext.circuitry.getCircuitGraph`: Returns full graph schema, waves, wire details, dependencies, and resolution timings.
     - `ext.circuitry.forceResolveWire`: Triggers on-demand wire resolution across the VM Service protocol.
-  - Streams real-time lifecycle events via `developer.postEvent('circuitry:lifecycle', ...)`.
+  - Streams real-time lifecycle events via `developer.postEvent('Circuitry', ...)`.
   - Added optional `debugTag` identifier to `Circuit.build(wires, debugTag: '...')` for multi-circuit identification in DevTools.
   - Decoupled the 15 MB compiled DevTools extension web bundle into the opt-in `circuitry_devtools_extension` package, reducing `circuitry` package archive size to ~28 KB.
   - Zero-overhead in profile and release builds: assertions are disabled, `CircuitRegistry` methods and properties become no-ops, and telemetry call sites are fully tree-shaken by the compiler.
