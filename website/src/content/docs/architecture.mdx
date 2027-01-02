@@ -41,7 +41,7 @@ import { FileTree } from '@astrojs/starlight/components';
 
 A naive DI map keyed by `(Type, Enum?)` allocates a record tuple on every `get<T>()` call. `Circuit` splits storage instead: untagged singletons live in `Map<Type, Object?> _untaggedInstances`, and tagged singletons live in `Map<WireKey, Object?> _instances`. A private `_nullSentinel` distinguishes a cached `null` value from a miss in one hash lookup.
 
-That change pushed AOT untagged reads to ~16–19 ns per lookup (52M–62M ops/sec). Full numbers are on the [Benchmarks](/reference/benchmarks/) page.
+That change pushed AOT untagged reads to ~18–21 ns per lookup (48M–54M ops/sec; ~26.5 ns for `Action`). Full numbers are on the [Benchmarks](/reference/benchmarks/) page.
 
 ## Single-pass DAG compilation
 
@@ -49,7 +49,7 @@ Inside `Circuit.build(wires)`, `CircuitGraph` validates the graph before constru
 
 1. Builds the wire map in one pass and throws `DuplicateWireException` on repeated keys.
 2. Checks every declared dependency exists and throws `MissingWireException` if any edge is missing.
-3. Runs iterative DFS to detect cycles (`CircularDependencyException`) and assign topological wave levels. Because the traversal is iterative rather than recursive, deep chains of 1,000+ nodes compile without hitting stack limits (~1.67 ms in AOT).
+3. Runs iterative DFS to detect cycles (`CircularDependencyException`) and assign topological wave levels. Because the traversal is iterative rather than recursive, deep chains of 1,000+ nodes compile without hitting stack limits (~1.69 ms in AOT).
 4. Buckets wires by wave level in a single pass (`wiresByLevel`, `asyncWiresByLevel`). Empty graphs return `maxLevel == -1`.
 5. Exposes only the read-only `CircuitGraphView` interface through `circuit.graph`. `CircuitGraph` itself stays internal and locks after `compile()`.
 

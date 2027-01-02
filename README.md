@@ -99,7 +99,7 @@ void main() async {
     debugTag: 'main_circuit',
   );
 
-  // Synchronous O(1) instance retrieval (~15–18 ns net in AOT)
+  // Synchronous O(1) instance retrieval (~18–21 ns net in AOT)
   final userService = circuit.get<UserService>();
 
   // Tagged dependency retrieval
@@ -200,22 +200,22 @@ dart compile exe benchmark/compilation_benchmark.dart -o /tmp/compilation_bench 
 
 ### Measured Throughput & Latency
 
-> **Benchmark Environment:** Dart **AOT** (`dart compile exe`, warmup + trimmed median of 7 rounds; retrieval net latency subtracts a calibrated `2.82 ns/iter` empty-loop baseline).
-> **CPU:** `Intel(R) Core(TM) i5-5350U CPU @ 1.80GHz` (4 logical CPUs, `x86_64`) · **OS:** `Darwin 25.6.0 x86_64` · **Dart SDK:** `3.14.4 (stable)`.
+> **Benchmark Environment:** Dart **AOT** (`dart compile exe`, warmup + trimmed median of 7 rounds; retrieval net latency subtracts a calibrated `4.62 ns/iter` empty-loop baseline).
+> **CPU:** `Intel(R) Xeon(R) CPU @ 2.00GHz` (4 logical CPUs, `x86_64`) · **OS:** `Linux 6.18.65 x86_64` · **Dart SDK:** `3.14.0 (stable)`.
 
 | Benchmark Operation | Throughput | Net Latency | Description |
 | --- | --- | --- | --- |
-| `circuit.get<T>()` (Untagged Root) | **52,537,564 ops/sec** | **19.03 ns/op** | Direct type-indexed lookup (gross: 21.85 ns/op) |
-| `circuit.get<T>()` (Untagged Leaf) | **57,100,440 ops/sec** | **17.51 ns/op** | Leaf dependency hot-path retrieval (gross: 20.33 ns/op) |
-| Polymorphic interleaved reads | **52,737,053 ops/sec** | **18.96 ns/op** | 5 distinct singletons in rotation (gross: 21.78 ns/op) |
-| `circuit.getTagged<T, K>(tag)` | **15,124,932 ops/sec** | **66.12 ns/op** | Record tuple key `(Type, Enum)` lookup (gross: 68.94 ns/op) |
-| `circuit.get<Action>()` | **61,931,009 ops/sec** | **16.15 ns/op** | Retained action singleton retrieval (gross: 18.97 ns/op) |
-| Action direct invocation | *Timer floor* | **< 1.00 ns/op** | Direct `action(...)` call (gross: 1.23 ns/op, within loop baseline) |
-| `circuit.get<Action>()(...)` | **46,844,990 ops/sec** | **21.35 ns/op** | Combined lookup + action invocation (gross: 24.17 ns/op) |
-| Micro DAG Compilation (10 nodes) | **55,639 comp/sec** | **17.97 µs/comp** | Cycle detection, missing check, wave grouping |
-| Feature DAG Compilation (35 nodes) | **14,970 comp/sec** | **66.80 µs/comp** | Multi-wave dependency compilation |
-| Monolith DAG Compilation (100 nodes) | **6,506 comp/sec** | **153.70 µs/comp** | Large graph validation & topological ordering |
-| Deep Chain Compilation (1,000 nodes) | **597 comp/sec** | **1,674.26 µs/comp** | Linear-time wave bucketing over a 999-deep chain |
+| `circuit.get<T>()` (Untagged Root) | **54,327,158 ops/sec** | **18.41 ns/op** | Direct type-indexed lookup (gross: 23.03 ns/op) |
+| `circuit.get<T>()` (Untagged Leaf) | **48,435,532 ops/sec** | **20.65 ns/op** | Leaf dependency hot-path retrieval (gross: 25.27 ns/op) |
+| Polymorphic interleaved reads | **66,961,296 ops/sec** | **14.93 ns/op** | 5 distinct singletons in rotation (gross: 19.56 ns/op) |
+| `circuit.getTagged<T, K>(tag)` | **18,760,318 ops/sec** | **53.30 ns/op** | Record tuple key `(Type, Enum)` lookup (gross: 57.93 ns/op) |
+| `circuit.get<Action>()` | **37,693,178 ops/sec** | **26.53 ns/op** | Retained action singleton retrieval (gross: 31.15 ns/op) |
+| Action direct invocation | *Timer floor* | **< 1.00 ns/op** | Direct `action(...)` call (gross: 1.14 ns/op, within loop baseline) |
+| `circuit.get<Action>()(...)` | **39,766,175 ops/sec** | **25.15 ns/op** | Combined lookup + action invocation (gross: 29.77 ns/op) |
+| Micro DAG Compilation (10 nodes) | **61,512 comp/sec** | **16.26 µs/comp** | Cycle detection, missing check, wave grouping |
+| Feature DAG Compilation (35 nodes) | **14,131 comp/sec** | **70.76 µs/comp** | Multi-wave dependency compilation |
+| Monolith DAG Compilation (100 nodes) | **5,971 comp/sec** | **167.48 µs/comp** | Large graph validation & topological ordering |
+| Deep Chain Compilation (1,000 nodes) | **590 comp/sec** | **1,693.92 µs/comp** | Linear-time wave bucketing over a 999-deep chain |
 
 ---
 

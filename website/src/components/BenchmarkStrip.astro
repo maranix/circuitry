@@ -2,25 +2,25 @@
 const metrics = [
   {
     label: 'Untagged leaf get<T>()',
-    value: '17.51',
+    value: '20.65',
     unit: 'ns',
-    detail: '57.1M ops/sec · direct Type lookup',
+    detail: '48.4M ops/sec · direct Type lookup',
   },
   {
     label: 'Action singleton get()',
-    value: '16.15',
+    value: '26.53',
     unit: 'ns',
-    detail: '61.9M ops/sec · memoized TriggerWire',
+    detail: '37.7M ops/sec · memoized TriggerWire',
   },
   {
     label: 'Tagged getTagged<T, K>()',
-    value: '66.12',
+    value: '53.30',
     unit: 'ns',
-    detail: '15.1M ops/sec · (Type, Enum) key',
+    detail: '18.8M ops/sec · (Type, Enum) key',
   },
   {
     label: '1,000-node chain compile',
-    value: '1.67',
+    value: '1.69',
     unit: 'ms',
     detail: 'O(V + E) single-pass grouping',
   },
@@ -43,8 +43,8 @@ const metrics = [
     }
   </div>
   <p class="bench-footnote">
-    Measured in Dart 3.14.4 AOT (<code>dart compile exe</code>, trimmed median of 7 rounds, net of
-    the 2.82 ns loop baseline).
+    Measured in Dart 3.14.0 AOT (<code>dart compile exe</code>, trimmed median of 7 rounds, net of
+    the 4.62 ns loop baseline).
     <a href="/reference/benchmarks/">Read the benchmark notes</a>
   </p>
 </section>
