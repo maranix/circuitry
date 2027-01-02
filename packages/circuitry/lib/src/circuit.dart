@@ -10,14 +10,17 @@ import 'package:circuitry/src/wire.dart';
 /// A dependency injection container managing lazy synchronous singletons
 /// and asynchronously resolved dependencies backed by a Directed Acyclic Graph (DAG).
 final class Circuit._(final CircuitGraph _graph) {
+  // Distinguishes a cached `null` instance from a cache miss in one lookup.
+  static final Object _nullSentinel = Object();
+
   final Map<WireKey, Object?> _instances = {};
   final Map<Type, Object?> _untaggedInstances = {};
   final Set<WireKey> _creating = {};
   bool _isDisposed = false;
   Future<void>? _disposeFuture;
 
-  /// The compiled [CircuitGraph] backing this container.
-  CircuitGraph get graph => _graph;
+  /// The compiled read-only [CircuitGraphView] backing this container.
+  CircuitGraphView get graph => _graph;
 
   /// Returns an on-demand [CircuitIntrospection] snapshot inspecting this circuit.
   CircuitIntrospection inspect() => CircuitIntrospection.of(this);
@@ -26,15 +29,24 @@ final class Circuit._(final CircuitGraph _graph) {
   bool get isDisposed => _isDisposed;
 
   /// Whether the wire for [key] has been instantiated on an active circuit.
+  ///
+  /// Returns `false` once [dispose] begins.
   bool isKeyInitialized(WireKey key) =>
-      !_isDisposed && _instances.containsKey(key);
+      !_isDisposed &&
+      (key.$2 == null
+          ? _untaggedInstances.containsKey(key.$1)
+          : _instances.containsKey(key));
 
-  /// Whether the untagged wire of type [T] has been instantiated.
-  bool isInitialized<T>() => isKeyInitialized((T, null));
+  /// Whether the untagged wire of type [T] has been instantiated on an active circuit.
+  ///
+  /// Returns `false` once [dispose] begins.
+  bool isInitialized<T>() => !_isDisposed && _untaggedInstances.containsKey(T);
 
-  /// Whether the tagged wire of type [T] with [tag] has been instantiated.
+  /// Whether the tagged wire of type [T] with [tag] has been instantiated on an active circuit.
+  ///
+  /// Returns `false` once [dispose] begins.
   bool isInitializedTagged<T, K extends Enum>(K tag) =>
-      isKeyInitialized((T, tag));
+      !_isDisposed && _instances.containsKey((T, tag));
 
   /// Builds a [Circuit] from the provided [wires].
   ///
@@ -48,7 +60,8 @@ final class Circuit._(final CircuitGraph _graph) {
   /// - Circular dependencies -> throws [CircularDependencyException]
   ///
   /// Once validated, all [AsyncWire]s are resolved in parallel topological waves
-  /// using [Future.wait] with fail-fast error handling.
+  /// using [Future.wait]. All in-flight wires in a failing wave settle before
+  /// rollback runs, and failures are reported via [AsyncInitializationException].
   static Future<Circuit> build(
     List<CircuitWire> wires, {
     String? debugTag,
@@ -76,10 +89,23 @@ final class Circuit._(final CircuitGraph _graph) {
           debugTag: debugTag,
         );
       }
+      final rollbackErrors = <WireDisposalError>[];
       try {
         await circuit.dispose();
+      } on DisposalException catch (disposalError) {
+        rollbackErrors.addAll(disposalError.entries);
       } catch (_) {
-        // Suppress secondary disposal errors so original build failure is preserved.
+        // Suppress unexpected non-DisposalException rollback errors so original build failure is preserved.
+      }
+      if (error is AsyncInitializationException && rollbackErrors.isNotEmpty) {
+        throw AsyncInitializationException(
+          '${error.message} (${rollbackErrors.length} rollback disposal error(s))',
+          waveLevel: error.waveLevel,
+          keys: error.keys,
+          errors: error.errors,
+          stackTraces: error.stackTraces,
+          rollbackErrors: .unmodifiable(rollbackErrors),
+        );
       }
       rethrow;
     }
@@ -92,30 +118,39 @@ final class Circuit._(final CircuitGraph _graph) {
   T get<T>() {
     _checkNotDisposed();
     final cached = _untaggedInstances[T];
-    if (cached != null) return cached as T;
-    if (_untaggedInstances.containsKey(T)) return cached as T;
-    return _getByKey((T, null)) as T;
+    if (cached != null) {
+      return identical(cached, _nullSentinel) ? null as T : cached as T;
+    }
+    return _getByKeyUnchecked((T, null)) as T;
   }
 
   /// Synchronously retrieves the tagged dependency instance of type [T] with [tag].
   ///
   /// Throws [DisposedCircuitException] if this circuit has been disposed.
   /// Throws [WireNotFoundException] if no wire is registered for [T] with [tag].
-  T getTagged<T, K extends Enum>(K tag) => _getByKey((T, tag)) as T;
+  T getTagged<T, K extends Enum>(K tag) {
+    _checkNotDisposed();
+    return _getByKeyUnchecked((T, tag)) as T;
+  }
 
   /// Synchronously resolves and returns the dependency instance registered for [key].
   ///
   /// Instantiates lazy synchronous singletons on-demand if not already created.
   /// Throws [DisposedCircuitException] if this circuit has been disposed.
   /// Throws [WireNotFoundException] if no wire is registered for [key].
-  Object? resolveWireKey(WireKey key) => _getByKey(key);
-
-  Object? _getByKey(WireKey key) {
+  Object? resolveWireKey(WireKey key) {
     _checkNotDisposed();
+    return _getByKeyUnchecked(key);
+  }
 
-    final cached = _instances[key];
-    if (cached != null) return cached;
-    if (_instances.containsKey(key)) return cached;
+  Object? _lookupStored(WireKey key) =>
+      key.$2 == null ? _untaggedInstances[key.$1] : _instances[key];
+
+  Object? _getByKeyUnchecked(WireKey key) {
+    final cached = _lookupStored(key);
+    if (cached != null) {
+      return identical(cached, _nullSentinel) ? null : cached;
+    }
 
     final wire = _graph.wireMap[key];
     if (wire == null) {
@@ -125,36 +160,55 @@ final class Circuit._(final CircuitGraph _graph) {
       );
     }
 
-    switch (wire) {
-      case Wire<Object?>():
-        return _resolveSyncWire(key, wire.connect);
-      case TriggerWire<CircuitAction>():
-        return _resolveSyncWire(key, wire.connect);
-      case AsyncWire<Object?>():
-        throw StateError(
-          'Async wire ${formatWireKey(key)} was not resolved during circuit build.',
-        );
-    }
+    return _resolveSyncWire(wire);
   }
 
   void _cacheInstance(WireKey key, Object? instance) {
-    _instances[key] = instance;
+    final stored = instance ?? _nullSentinel;
     if (key.$2 == null) {
-      _untaggedInstances[key.$1] = instance;
+      _untaggedInstances[key.$1] = stored;
+    } else {
+      _instances[key] = stored;
     }
   }
 
-  Object? _resolveSyncWire(WireKey key, Object? Function(Circuit) connect) {
+  Object? _resolveSyncWire(CircuitWire wire) {
+    final key = wire.key;
     if (_creating.contains(key)) {
+      final stack = _creating.toList();
+      final cycleStartIndex = stack.indexOf(key);
+      final List<WireKey> cycle = .unmodifiable([
+        ...stack.sublist(cycleStartIndex),
+        key,
+      ]);
       throw CircularDependencyException(
-        'Circular dependency detected while creating ${formatWireKey(key)}.',
-        cycle: [..._creating, key],
+        'Circular dependency detected: ${cycle.map(formatWireKey).join(' -> ')}',
+        cycle: cycle,
       );
     }
 
     _creating.add(key);
     try {
-      final instance = connect(this);
+      final instance = switch (wire) {
+        Wire<Object?>() => wire.connect(this),
+        TriggerWire<CircuitAction>() => wire.connect(this),
+        AsyncWire<Object?>() => throw StateError(
+          'Async wire ${formatWireKey(key)} was not resolved during circuit build.',
+        ),
+      };
+      // If the factory re-entrantly called dispose(), do not cache an
+      // undisposed instance on the disposed circuit; best-effort dispose it.
+      if (_isDisposed) {
+        try {
+          final disposed = wire.disposeInstance(instance);
+          if (disposed is Future<void>) {
+            unawaited(disposed.catchError((Object _) {}));
+          }
+        } catch (_) {
+          // Suppress disposal errors for a late re-entrantly disposed instance.
+        }
+        return instance;
+      }
       _cacheInstance(key, instance);
       if (isDebugMode) {
         CircuitRegistry.instance.onWireResolved(this, key, isAsync: false);
@@ -167,24 +221,30 @@ final class Circuit._(final CircuitGraph _graph) {
 
   /// Resolves all [AsyncWire]s in parallel topological waves.
   ///
-  /// Fails fast upon the first error in any wave using [Future.wait] with `eagerError: true`.
-  /// Cleanup of already-initialized instances is performed by [Circuit.build], which
-  /// disposes this circuit before rethrowing the failure.
+  /// Waits for all in-flight wires in each wave to settle (`eagerError: false`)
+  /// before throwing [AsyncInitializationException] with all wave failures.
+  /// Cleanup of already-initialized instances is performed by [Circuit.build],
+  /// which disposes this circuit in reverse topological order before rethrowing.
   Future<void> _resolveAsyncWaves() async {
     for (var level = 0; level <= _graph.maxLevel; level++) {
       final asyncWires = _graph.asyncWiresAtLevel(level);
       if (asyncWires.isEmpty) continue;
 
+      final failures = <(WireKey, Object, StackTrace)>[];
+
       await Future.wait(
         asyncWires.map((wire) async {
-          final instance = await wire.connect(this);
-          if (_isDisposed) {
-            try {
-              await wire.disposeInstance(instance);
-            } catch (_) {
-              // Suppress disposal errors during teardown of late-resolving wire.
+          try {
+            final instance = await wire.connect(this);
+            if (_isDisposed) {
+              // Avoid caching an instance if dispose() ran while awaiting.
+              try {
+                await wire.disposeInstance(instance);
+              } catch (_) {
+                // Suppress disposal errors during teardown of late-resolving wire.
+              }
+              return;
             }
-          } else {
             _cacheInstance(wire.key, instance);
             if (isDebugMode) {
               CircuitRegistry.instance.onWireResolved(
@@ -193,15 +253,27 @@ final class Circuit._(final CircuitGraph _graph) {
                 isAsync: true,
               );
             }
+          } catch (error, stackTrace) {
+            failures.add((wire.key, error, stackTrace));
           }
         }),
-        eagerError: true,
+        eagerError: false,
       );
+
+      if (failures.isNotEmpty) {
+        throw AsyncInitializationException(
+          'Failed to initialize ${failures.length} async wire(s) in wave $level.',
+          waveLevel: level,
+          keys: .unmodifiable([for (final f in failures) f.$1]),
+          errors: .unmodifiable([for (final f in failures) f.$2]),
+          stackTraces: .unmodifiable([for (final f in failures) f.$3]),
+        );
+      }
     }
   }
 
   /// Disposes this circuit in idempotent reverse topological waves (leaves -> roots),
-  /// awaiting [onDispose] callbacks in parallel waves.
+  /// awaiting `onDispose` callbacks in parallel waves.
   ///
   /// Aggregates all disposal failures into a [DisposalException].
   /// Repeated calls after completion are safe no-ops.
@@ -214,7 +286,7 @@ final class Circuit._(final CircuitGraph _graph) {
       }
       return;
     }
-    return _disposeFuture = _performDispose();
+    await (_disposeFuture = _performDispose());
   }
 
   Future<void> _performDispose() async {
@@ -223,24 +295,41 @@ final class Circuit._(final CircuitGraph _graph) {
       CircuitRegistry.instance.onCircuitDisposed(this);
     }
 
+    final entries = <WireDisposalError>[];
+    final failedKeys = <WireKey>[];
     final errors = <Object>[];
     final stackTraces = <StackTrace>[];
 
     try {
       for (var level = _graph.maxLevel; level >= 0; level--) {
-        final wiresAtLevel = _graph
-            .wiresAtLevel(level)
-            .where((w) => _instances.containsKey(w.key))
-            .toList();
+        final initializedAtLevel = <(CircuitWire, Object?)>[];
+        for (final wire in _graph.wiresAtLevel(level)) {
+          final stored = _lookupStored(wire.key);
+          if (stored != null) {
+            initializedAtLevel.add((
+              wire,
+              identical(stored, _nullSentinel) ? null : stored,
+            ));
+          }
+        }
 
-        if (wiresAtLevel.isEmpty) continue;
+        if (initializedAtLevel.isEmpty) continue;
 
         await Future.wait(
-          wiresAtLevel.map((wire) async {
+          initializedAtLevel.map((entry) async {
+            final (wire, instance) = entry;
             try {
-              final instance = _instances[wire.key];
               await wire.disposeInstance(instance);
             } catch (error, stackTrace) {
+              entries.add(
+                WireDisposalError(
+                  key: wire.key,
+                  waveLevel: level,
+                  error: error,
+                  stackTrace: stackTrace,
+                ),
+              );
+              failedKeys.add(wire.key);
               errors.add(error);
               stackTraces.add(stackTrace);
             }
@@ -255,8 +344,10 @@ final class Circuit._(final CircuitGraph _graph) {
     if (errors.isNotEmpty) {
       throw DisposalException(
         'Circuit disposal encountered ${errors.length} error(s).',
+        keys: .unmodifiable(failedKeys),
         errors: .unmodifiable(errors),
         stackTraces: .unmodifiable(stackTraces),
+        entries: .unmodifiable(entries),
       );
     }
   }

@@ -6,6 +6,21 @@ import 'package:circuitry/src/circuit.dart';
 import 'package:circuitry/src/utils.dart';
 import 'package:circuitry/src/wire.dart';
 
+/// Lifecycle status of a [Circuit] instance tracked in [CircuitRegistry].
+enum CircuitStatus {
+  /// Async waves are still resolving during [Circuit.build].
+  building,
+
+  /// All async waves have resolved and the circuit is ready for use.
+  ready,
+
+  /// Async wave initialization failed during [Circuit.build].
+  failed,
+
+  /// The circuit has been disposed.
+  disposed,
+}
+
 /// An immutable descriptor summarizing an active [Circuit] instance tracked in [CircuitRegistry].
 final class const CircuitDescriptor({
   /// Unique monotonic identifier assigned to this circuit (e.g. `circuit_0`).
@@ -25,6 +40,9 @@ final class const CircuitDescriptor({
 
   /// Whether this circuit has been disposed.
   required final bool isDisposed,
+
+  /// Current lifecycle status of this circuit.
+  final CircuitStatus status = .ready,
 }) {
   /// Converts this descriptor into a JSON-serializable map.
   Map<String, Object?> toJson() => {
@@ -34,6 +52,7 @@ final class const CircuitDescriptor({
     'initializedWireCount': initializedWireCount,
     'maxLevel': maxLevel,
     'isDisposed': isDisposed,
+    'status': status.name,
   };
 
   @override
@@ -46,7 +65,8 @@ final class const CircuitDescriptor({
           wireCount == other.wireCount &&
           initializedWireCount == other.initializedWireCount &&
           maxLevel == other.maxLevel &&
-          isDisposed == other.isDisposed;
+          isDisposed == other.isDisposed &&
+          status == other.status;
 
   @override
   int get hashCode => Object.hash(
@@ -56,8 +76,15 @@ final class const CircuitDescriptor({
     initializedWireCount,
     maxLevel,
     isDisposed,
+    status,
   );
 }
+
+final class _CircuitEntry(
+  final Circuit circuit, {
+  var String? debugTag,
+  var CircuitStatus status = .building,
+});
 
 /// Ambient runtime registry tracking active [Circuit] instances exclusively in debug mode.
 ///
@@ -68,7 +95,7 @@ final class const CircuitDescriptor({
 /// In profile and release modes (when assertions are disabled), [CircuitRegistry], its properties,
 /// and all lifecycle methods are complete no-ops with zero memory or execution overhead:
 /// * [descriptors] returns an empty unmodifiable list.
-/// * [areExtensionsRegistered] evaluates to `false`.
+/// * [isEnabled] evaluates to `false`.
 /// * [getCircuit], [getId], and [getDebugTag] return `null`.
 /// * [register] and [unregister] perform no tracking and return an empty string or `null`.
 /// * [setDebugTag], [clear], and all `on*` lifecycle callbacks immediately return without operation.
@@ -77,16 +104,25 @@ final class CircuitRegistry._() {
   /// The global singleton registry instance.
   static final CircuitRegistry instance = CircuitRegistry._();
 
-  final Map<String, Circuit> _circuits = {};
+  static const _getCircuitsExtension = 'ext.circuitry.getCircuits';
+  static const _getCircuitGraphExtension = 'ext.circuitry.getCircuitGraph';
+  static const _forceResolveWireExtension = 'ext.circuitry.forceResolveWire';
+
+  final Map<String, _CircuitEntry> _entries = {};
   final Map<Circuit, String> _circuitIds = {};
-  final Map<String, String?> _circuitDebugTags = {};
+  final Set<String> _registeredExtensions = {};
   int _counter = 0;
   bool _enabled = false;
-  bool _extensionsRegistered = false;
 
   /// Whether the DevTools VM service extensions and telemetry events are currently active.
   ///
   /// Always returns `false` in profile and release modes or when not explicitly enabled.
+  bool get isEnabled => _enabled;
+
+  /// Whether the DevTools VM service extensions and telemetry events are currently active.
+  ///
+  /// Always returns `false` in profile and release modes or when not explicitly enabled.
+  @Deprecated('Use isEnabled instead.')
   bool get areExtensionsRegistered => _enabled;
 
   /// Returns descriptors for all currently registered active circuits.
@@ -94,19 +130,20 @@ final class CircuitRegistry._() {
   /// Always returns an empty list in profile and release modes.
   List<CircuitDescriptor> get descriptors => !isDebugMode
       ? const <CircuitDescriptor>[]
-      : _circuits.entries
-            .map((entry) {
-              final id = entry.key;
-              final circuit = entry.value;
+      : _entries.entries
+            .map((mapEntry) {
+              final entry = mapEntry.value;
+              final circuit = entry.circuit;
               return CircuitDescriptor(
-                id: id,
-                debugTag: _circuitDebugTags[id],
+                id: mapEntry.key,
+                debugTag: entry.debugTag,
                 wireCount: circuit.graph.wireMap.length,
                 initializedWireCount: circuit.graph.wireMap.keys
                     .where(circuit.isKeyInitialized)
                     .length,
                 maxLevel: circuit.graph.maxLevel,
                 isDisposed: circuit.isDisposed,
+                status: entry.status,
               );
             })
             .toList(growable: false);
@@ -114,7 +151,7 @@ final class CircuitRegistry._() {
   /// Retrieves an active circuit by its unique [id].
   ///
   /// Always returns `null` in profile and release modes.
-  Circuit? getCircuit(String id) => isDebugMode ? _circuits[id] : null;
+  Circuit? getCircuit(String id) => isDebugMode ? _entries[id]?.circuit : null;
 
   /// Retrieves the unique identifier for an active [circuit].
   ///
@@ -124,7 +161,7 @@ final class CircuitRegistry._() {
   /// Retrieves the debug tag for a given circuit [id].
   ///
   /// Always returns `null` in profile and release modes.
-  String? getDebugTag(String id) => isDebugMode ? _circuitDebugTags[id] : null;
+  String? getDebugTag(String id) => isDebugMode ? _entries[id]?.debugTag : null;
 
   /// Sets or updates the [debugTag] for an active [circuit].
   ///
@@ -133,11 +170,15 @@ final class CircuitRegistry._() {
     if (!isDebugMode) return;
     final id = _circuitIds[circuit];
     if (id != null) {
-      _circuitDebugTags[id] = debugTag;
+      _entries[id]?.debugTag = debugTag;
     }
   }
 
-  /// Registers [circuit] in the registry with an optional [debugTag].
+  /// Internal lifecycle hook that registers [circuit] with an optional [debugTag].
+  ///
+  /// Kept public only for package/test access because `circuitry` has zero
+  /// `package:meta` dependency. If [circuit] is already registered, updates its
+  /// stored debug tag to [debugTag] (including clearing it when `null`).
   ///
   /// Returns the assigned unique circuit ID (e.g. `circuit_0`).
   ///
@@ -147,93 +188,128 @@ final class CircuitRegistry._() {
 
     final existingId = _circuitIds[circuit];
     if (existingId != null) {
-      if (debugTag != null) _circuitDebugTags[existingId] = debugTag;
+      _entries[existingId]?.debugTag = debugTag;
       return existingId;
     }
 
     final id = 'circuit_${_counter++}';
-    _circuits[id] = circuit;
+    _entries[id] = _CircuitEntry(
+      circuit,
+      debugTag: debugTag,
+      status: .building,
+    );
     _circuitIds[circuit] = id;
-    _circuitDebugTags[id] = debugTag;
     return id;
   }
 
-  /// Unregisters [circuit] from the registry.
+  /// Internal lifecycle hook that unregisters [circuit] from the registry.
+  ///
+  /// Kept public only for package/test access because `circuitry` has zero
+  /// `package:meta` dependency.
   ///
   /// A complete no-op in profile and release modes, returning `null`.
-  String? unregister(Circuit circuit) {
+  String? unregister(Circuit circuit) => _removeEntry(circuit)?.$1;
+
+  (String, _CircuitEntry?)? _removeEntry(Circuit circuit) {
     if (!isDebugMode) return null;
     final id = _circuitIds.remove(circuit);
-    if (id != null) {
-      _circuits.remove(id);
-      _circuitDebugTags.remove(id);
-    }
-    return id;
+    if (id == null) return null;
+    return (id, _entries.remove(id));
   }
 
-  /// Clears all registered circuits and resets the ID counter (useful for unit tests).
+  /// Internal lifecycle hook that clears all registered circuits, resets the ID
+  /// counter, and disables active extension responses (useful for unit tests).
+  ///
+  /// Kept public only for package/test access because `circuitry` has zero
+  /// `package:meta` dependency. Tracked VM isolate extension registrations are
+  /// retained because `dart:developer` has no `unregisterExtension` API.
   ///
   /// A complete no-op in profile and release modes.
   void clear() {
     if (!isDebugMode) return;
-    _circuits.clear();
+    _entries.clear();
     _circuitIds.clear();
-    _circuitDebugTags.clear();
     _counter = 0;
     _enabled = false;
   }
 
-  /// Called by [Circuit.build] to register a building container and emit a lifecycle event.
+  /// Internal lifecycle hook called by [Circuit.build] to register a building
+  /// container and emit a lifecycle event.
   ///
-  /// A complete no-op in profile and release modes or when DevTools extension is not enabled.
+  /// Kept public only for package/test access because `circuitry` has zero
+  /// `package:meta` dependency.
+  ///
+  /// A complete no-op in profile and release modes. Event emission is skipped
+  /// when DevTools extensions are not enabled.
   void onCircuitBuilding(Circuit circuit, {String? debugTag}) {
     if (!isDebugMode) return;
     final id = register(circuit, debugTag: debugTag);
+    final entry = _entries[id]!;
+    entry.status = .building;
     if (!_enabled) return;
     developer.postEvent('Circuitry', {
       'type': 'circuit_building',
       'circuitId': id,
-      'debugTag': ?debugTag,
+      'debugTag': ?entry.debugTag,
     });
   }
 
-  /// Called by [Circuit.build] when all async waves have resolved successfully.
+  /// Internal lifecycle hook called by [Circuit.build] when all async waves have
+  /// resolved successfully.
   ///
-  /// A complete no-op in profile and release modes or when DevTools extension is not enabled.
+  /// Kept public only for package/test access because `circuitry` has zero
+  /// `package:meta` dependency. The [debugTag] parameter is retained for
+  /// signature compatibility; emitted events use the entry's current tag.
+  ///
+  /// A complete no-op in profile and release modes. Event emission is skipped
+  /// when DevTools extensions are not enabled.
   void onCircuitReady(Circuit circuit, {String? debugTag}) {
-    if (!isDebugMode || !_enabled) return;
-    final id = getId(circuit);
-    if (id != null) {
-      developer.postEvent('Circuitry', {
-        'type': 'circuit_ready',
-        'circuitId': id,
-        'debugTag': ?debugTag,
-      });
-    }
+    if (!isDebugMode) return;
+    final id = _circuitIds[circuit];
+    if (id == null) return;
+    final entry = _entries[id]!;
+    entry.status = .ready;
+    if (!_enabled) return;
+    developer.postEvent('Circuitry', {
+      'type': 'circuit_ready',
+      'circuitId': id,
+      'debugTag': ?entry.debugTag,
+    });
   }
 
-  /// Called by [Circuit.build] when async wave compilation fails.
+  /// Internal lifecycle hook called by [Circuit.build] when async wave
+  /// compilation fails.
   ///
-  /// A complete no-op in profile and release modes or when DevTools extension is not enabled.
+  /// Kept public only for package/test access because `circuitry` has zero
+  /// `package:meta` dependency. The [debugTag] parameter is retained for
+  /// signature compatibility; emitted events use the entry's current tag.
+  ///
+  /// A complete no-op in profile and release modes. Event emission is skipped
+  /// when DevTools extensions are not enabled.
   void onCircuitFailed(Circuit circuit, Object error, {String? debugTag}) {
-    if (!isDebugMode || !_enabled) return;
-    final id = getId(circuit);
-    if (id != null) {
-      developer.postEvent('Circuitry', {
-        'type': 'circuit_failed',
-        'circuitId': id,
-        'debugTag': ?debugTag,
-        'error': error.toString(),
-      });
-    }
+    if (!isDebugMode) return;
+    final id = _circuitIds[circuit];
+    if (id == null) return;
+    final entry = _entries[id]!;
+    entry.status = .failed;
+    if (!_enabled) return;
+    developer.postEvent('Circuitry', {
+      'type': 'circuit_failed',
+      'circuitId': id,
+      'debugTag': ?entry.debugTag,
+      'error': error.toString(),
+    });
   }
 
-  /// Called when a wire resolves to an instance.
+  /// Internal lifecycle hook called when a wire resolves to an instance.
+  ///
+  /// Kept public only for package/test access because `circuitry` has zero
+  /// `package:meta` dependency.
   ///
   /// A complete no-op in profile and release modes or when DevTools extension is not enabled.
   void onWireResolved(Circuit circuit, WireKey key, {required bool isAsync}) {
     if (!isDebugMode || !_enabled) return;
-    final id = getId(circuit);
+    final id = _circuitIds[circuit];
     if (id != null) {
       developer.postEvent('Circuitry', {
         'type': 'wire_resolved',
@@ -244,87 +320,95 @@ final class CircuitRegistry._() {
     }
   }
 
-  /// Called when a circuit is disposed.
+  /// Internal lifecycle hook called when a circuit is disposed.
   ///
-  /// A complete no-op in profile and release modes or when DevTools extension is not enabled.
+  /// Kept public only for package/test access because `circuitry` has zero
+  /// `package:meta` dependency.
+  ///
+  /// A complete no-op in profile and release modes. Event emission is skipped
+  /// when DevTools extensions are not enabled.
   void onCircuitDisposed(Circuit circuit) {
     if (!isDebugMode) return;
-    final id = unregister(circuit);
-    if (id != null && _enabled) {
+    final removed = _removeEntry(circuit);
+    if (removed != null && _enabled) {
+      final (id, entry) = removed;
       developer.postEvent('Circuitry', {
         'type': 'circuit_disposed',
         'circuitId': id,
+        'debugTag': ?entry?.debugTag,
       });
     }
   }
 
   /// Registers Dart VM Service extensions for Circuitry (`ext.circuitry.*`) and enables telemetry.
   ///
+  /// Each extension is registered once per VM isolate; if an extension is already
+  /// registered (raising [ArgumentError]), it is marked registered. Unexpected
+  /// errors propagate without enabling telemetry.
+  ///
   /// A complete no-op in profile and release modes.
   void registerVmServiceExtensions() {
     if (!isDebugMode) return;
+
+    final extensions = <(String, developer.ServiceExtensionHandler)>[
+      (_getCircuitsExtension, handleGetCircuits),
+      (_getCircuitGraphExtension, handleGetCircuitGraph),
+      (_forceResolveWireExtension, handleForceResolveWire),
+    ];
+
+    for (final (name, handler) in extensions) {
+      if (_registeredExtensions.contains(name)) continue;
+      try {
+        developer.registerExtension(name, handler);
+        _registeredExtensions.add(name);
+      } on ArgumentError {
+        // Already registered in this VM isolate; dart:developer has no
+        // unregisterExtension API, so mark it registered and continue.
+        _registeredExtensions.add(name);
+      }
+    }
+
     _enabled = true;
-    if (_extensionsRegistered) return;
-    _extensionsRegistered = true;
-
-    try {
-      developer.registerExtension(
-        'ext.circuitry.getCircuits',
-        handleGetCircuits,
-      );
-    } catch (_) {}
-
-    try {
-      developer.registerExtension(
-        'ext.circuitry.getCircuitGraph',
-        handleGetCircuitGraph,
-      );
-    } catch (_) {}
-
-    try {
-      developer.registerExtension(
-        'ext.circuitry.forceResolveWire',
-        handleForceResolveWire,
-      );
-    } catch (_) {}
   }
 
-  /// Deregisters and disables Circuitry DevTools VM service extensions and telemetry events.
+  /// Disables active Circuitry DevTools VM service extension responses and telemetry events.
+  ///
+  /// Because `dart:developer` has no `unregisterExtension` API, the handlers remain
+  /// registered in the VM isolate and return error responses while disabled.
   ///
   /// A complete no-op in profile and release modes.
   void unregisterVmServiceExtensions() {
+    if (!isDebugMode) return;
     _enabled = false;
   }
 
+  developer.ServiceExtensionResponse? _disabledError() =>
+      !isDebugMode || !_enabled
+      ? developer.ServiceExtensionResponse.error(
+          developer.ServiceExtensionResponse.extensionError,
+          'Circuitry DevTools extension is not registered or has been deregistered.',
+        )
+      : null;
+
   /// Handles VM service invocations for `ext.circuitry.getCircuits`.
   ///
-  /// In profile and release modes or when disabled, returns an empty circuit list.
+  /// In profile and release modes or when disabled, returns an error response.
   Future<developer.ServiceExtensionResponse> handleGetCircuits(
     String method,
     Map<String, String> parameters,
   ) async {
-    if (!isDebugMode || !_enabled) {
-      return developer.ServiceExtensionResponse.result(
-        jsonEncode({'circuits': const <Map<String, Object?>>[]}),
-      );
-    }
+    final disabled = _disabledError();
+    if (disabled != null) return disabled;
     final circuitList = descriptors.map((d) => d.toJson()).toList();
     final json = jsonEncode({'circuits': circuitList});
     return developer.ServiceExtensionResponse.result(json);
   }
 
-  (Circuit? circuit, String? id, developer.ServiceExtensionResponse? error)
+  (_CircuitEntry? entry, String? id, developer.ServiceExtensionResponse? error)
   _lookupCircuitForExtension(Map<String, String> parameters) {
-    if (!isDebugMode || !_enabled) {
-      return (
-        null,
-        null,
-        developer.ServiceExtensionResponse.error(
-          developer.ServiceExtensionResponse.extensionError,
-          'Circuitry DevTools extension is not registered or has been deregistered.',
-        ),
-      );
-    }
+    final disabled = _disabledError();
+    if (disabled != null) return (null, null, disabled);
+
     final id = parameters['id'] ?? parameters['circuitId'];
     if (id == null || id.isEmpty) {
       return (
@@ -336,8 +420,8 @@ final class CircuitRegistry._() {
         ),
       );
     }
-    final circuit = _circuits[id];
-    if (circuit == null) {
+    final entry = _entries[id];
+    if (entry == null) {
       return (
         null,
         id,
@@ -347,7 +431,7 @@ final class CircuitRegistry._() {
         ),
       );
     }
-    return (circuit, id, null);
+    return (entry, id, null);
   }
 
   /// Handles VM service invocations for `ext.circuitry.getCircuitGraph`.
@@ -357,13 +441,14 @@ final class CircuitRegistry._() {
     String method,
     Map<String, String> parameters,
   ) async {
-    final (circuit, id, error) = _lookupCircuitForExtension(parameters);
+    final (entry, id, error) = _lookupCircuitForExtension(parameters);
     if (error != null) return error;
 
+    final circuit = entry!.circuit;
     final data = <String, Object?>{
       'id': id!,
-      'debugTag': ?_circuitDebugTags[id],
-      'isDisposed': circuit!.isDisposed,
+      'debugTag': ?entry.debugTag,
+      'isDisposed': circuit.isDisposed,
       'wireCount': circuit.graph.wireMap.length,
       ...circuit.inspect().toJson(),
     };
@@ -378,7 +463,7 @@ final class CircuitRegistry._() {
     String method,
     Map<String, String> parameters,
   ) async {
-    final (circuit, id, error) = _lookupCircuitForExtension(parameters);
+    final (entry, id, error) = _lookupCircuitForExtension(parameters);
     if (error != null) return error;
 
     final keyString = parameters['key'] ?? parameters['wireKey'];
@@ -389,22 +474,39 @@ final class CircuitRegistry._() {
       );
     }
 
-    if (circuit!.isDisposed) {
+    final circuit = entry!.circuit;
+    if (circuit.isDisposed) {
       return developer.ServiceExtensionResponse.error(
         developer.ServiceExtensionResponse.extensionError,
         'Circuit with id "$id" has been disposed.',
       );
     }
 
-    final targetKey = circuit.graph.wireMap.keys
-        .where((k) => formatWireKey(k) == keyString)
-        .firstOrNull;
-
-    if (targetKey == null) {
+    if (entry.status != .ready) {
       return developer.ServiceExtensionResponse.error(
         developer.ServiceExtensionResponse.extensionError,
-        'Wire with key "$keyString" not found in circuit "$id".',
+        'Circuit with id "$id" is not ready (status: ${entry.status.name}).',
       );
+    }
+
+    final matches = circuit.graph.wireMap.keys
+        .where((k) => formatWireKey(k) == keyString)
+        .toList();
+
+    final WireKey targetKey;
+    switch (matches) {
+      case []:
+        return developer.ServiceExtensionResponse.error(
+          developer.ServiceExtensionResponse.extensionError,
+          'Wire with key "$keyString" not found in circuit "$id".',
+        );
+      case [final single]:
+        targetKey = single;
+      default:
+        return developer.ServiceExtensionResponse.error(
+          developer.ServiceExtensionResponse.extensionError,
+          'Wire key "$keyString" is ambiguous in circuit "$id" (${matches.length} matches).',
+        );
     }
 
     try {

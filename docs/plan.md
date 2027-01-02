@@ -4,6 +4,8 @@
 
 ## Done this release
 
+- Complete `packages/circuitry` audit fixes and refactoring: read-only `CircuitGraphView` with iterative DFS, lazy `reverseDependencies`, and `maxLevel == -1` for empty graphs; collect-all async waves (`eagerError: false`) throwing `AsyncInitializationException` and formatted `DisposalException`; snapshot `CircuitIntrospection`, fixed `WireDescriptor` equality, collision-free `toMermaid()`, deduplicated builders with narrowed `.to<T>`, single untagged storage with `_nullSentinel`, re-entrant dispose guard, and hardened `CircuitRegistry` (`CircuitStatus`, `isEnabled`, `forceResolveWire` guards).
+
 - Deprecate `registerCircuitryDevToolsExtension()`, `unregisterCircuitryDevToolsExtension()`, and `CircuitryDevTools` in favor of `CircuitRegistry.instance.registerVmServiceExtensions()` / `unregisterVmServiceExtensions()`, fixing the `dev_dependencies` import trap and documenting pure-Dart `assert` and Flutter `kDebugMode` guards across READMEs, `website/`, and `docs/`.
 - Re-run retrieval and compilation benchmarks in AOT mode (`dart compile exe`), updating root `README.md` with measured latency, throughput, and host environment context.
 - Align Quickstart continuity (`DatabaseService.open`, `UserService.currentUser`) and clarify that static cycle detection is runtime-only (`Circuit.build(wires)`) across READMEs, `website/`, and `docs/architecture.md`.

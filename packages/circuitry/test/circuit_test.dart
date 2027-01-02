@@ -5,8 +5,6 @@ import 'package:test/test.dart';
 
 enum Environment { dev, staging, prod }
 
-enum Role { user, admin }
-
 final class DatabaseService(
   final String path, [
   final void Function(String event)? onLog,
@@ -107,6 +105,10 @@ final class GreetUserAction implements CircuitAction {
   void dispose() {
     onLog?.call('dispose:GreetUserAction');
   }
+}
+
+final class CheckDbAction(final DatabaseService db) implements CircuitAction {
+  String call() => db.path;
 }
 
 void main() {
@@ -217,7 +219,7 @@ void main() {
             isA<CircularDependencyException>().having(
               (e) => e.cycle,
               'cycle',
-              containsAllInOrder([
+              equals([
                 (DatabaseService, null),
                 (CacheService, null),
                 (DatabaseService, null),
@@ -358,8 +360,9 @@ void main() {
       var dbDisposed = false;
       var syncDisposed = false;
 
-      await expectLater(
-        Circuit.build([
+      AsyncInitializationException? caught;
+      try {
+        await Circuit.build([
           Wire(
             () => ConfigService('prod'),
             onDispose: (_) => syncDisposed = true,
@@ -368,17 +371,37 @@ void main() {
             (cfg) async => DatabaseService('${cfg.env}.db'),
             onDispose: (_) => dbDisposed = true,
           ),
-          AsyncWire.takes<DatabaseService>().to((db) async {
+          AsyncWire.takes<DatabaseService>().to<UserService>((db) async {
             throw StateError('Initialization failure in wave 2');
           }),
-        ]),
-        throwsA(
+        ]);
+      } on AsyncInitializationException catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isNotNull);
+      expect(caught!.keys, equals([(UserService, null)]));
+      expect(
+        caught.errors,
+        equals([
           isA<StateError>().having(
             (e) => e.message,
             'message',
             contains('wave 2'),
           ),
-        ),
+        ]),
+      );
+      expect(caught.stackTraces, hasLength(1));
+      expect(caught.stackTraces.single.toString(), isNotEmpty);
+
+      final formatted = caught.toString();
+      expect(formatted, contains('AsyncInitializationException'));
+      expect(formatted, contains('1 failure(s)'));
+      expect(formatted, contains('UserService'));
+      expect(formatted, contains('wave 2'));
+      expect(
+        formatted,
+        contains(caught.stackTraces.single.toString().split('\n').first),
       );
 
       // Verify that wave 0 sync wire and wave 1 async wire were cleanly disposed
@@ -386,81 +409,109 @@ void main() {
       expect(syncDisposed, isTrue);
     });
 
-    test('fails fast upon first AsyncWire error in parallel wave without waiting for others', () async {
-      final completer = Completer<void>();
-      var lateWireDisposed = false;
-
-      final buildFuture = Circuit.build([
-        AsyncWire(() async {
-          await completer.future;
-          return DatabaseService('late.db');
-        }, onDispose: (_) => lateWireDisposed = true),
-        AsyncWire(() async {
-          throw StateError('Fast wave failure');
-        }),
-      ]);
-
-      // Fails fast without waiting for completer.complete()
-      await expectLater(
-        buildFuture,
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            equals('Fast wave failure'),
-          ),
-        ),
-      );
-
-      // Verify that when late wire resolves, it is safely disposed
-      completer.complete();
-      await Future<void>.delayed(Duration.zero);
-      expect(lateWireDisposed, isTrue);
-    });
-
-    test('disposes both early-resolved instances and late-resolving instances on fail-fast abort', () async {
+    test('waits for all in-flight wires in a failing wave to settle before rollback', () async {
       final slowCompleter = Completer<void>();
       var earlyDisposed = false;
-      var lateDisposed = false;
+      var slowDisposed = false;
+      var buildFinished = false;
 
       final buildFuture = Circuit.build([
         AsyncWire(
-          () async => DatabaseService('early.db'),
+          () async => ConfigService('early'),
           onDispose: (_) => earlyDisposed = true,
         ),
         AsyncWire(() async {
-          // Yield to ensure early wire finishes first
-          await Future<void>.delayed(Duration.zero);
-          throw StateError('Mid-wave error');
-        }),
-        AsyncWire(() async {
           await slowCompleter.future;
-          return CacheService('slow-cache');
-        }, onDispose: (_) => lateDisposed = true),
+          return DatabaseService('slow.db');
+        }, onDispose: (_) => slowDisposed = true),
+        AsyncWire<CacheService>(() async {
+          await Future<void>.delayed(Duration.zero);
+          throw StateError('Wave failure');
+        }),
       ]);
+      unawaited(
+        buildFuture.then(
+          (_) => buildFinished = true,
+          onError: (Object _) => buildFinished = true,
+        ),
+      );
+
+      // Wait until the failing wire has thrown while the slow wire is still in flight.
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(buildFinished, isFalse);
+      expect(earlyDisposed, isFalse);
+      expect(slowDisposed, isFalse);
+
+      slowCompleter.complete();
+
+      AsyncInitializationException? caught;
+      try {
+        await buildFuture;
+      } on AsyncInitializationException catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isNotNull);
+      expect(caught!.keys, equals([(CacheService, null)]));
+      expect(caught.errors, hasLength(1));
+      expect(
+        caught.errors.single,
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          equals('Wave failure'),
+        ),
+      );
+      expect(caught.stackTraces, hasLength(1));
+      expect(caught.toString(), contains('CacheService'));
+      expect(caught.toString(), contains('Wave failure'));
+      expect(earlyDisposed, isTrue);
+      expect(slowDisposed, isTrue);
+    });
+
+    test('rollback preserves reverse topological order across Wave 0 sync and Wave 1 async dependent', () async {
+      final slowCompleter = Completer<void>();
+      final log = <String>[];
+
+      final buildFuture = Circuit.build([
+        Wire(
+          () => ConfigService('prod', log.add),
+          onDispose: (inst) => inst.dispose(),
+        ),
+        AsyncWire.takes<ConfigService>().to((cfg) async {
+          await slowCompleter.future;
+          return DatabaseService('${cfg.env}.db', log.add);
+        }, onDispose: (inst) => inst.dispose()),
+        AsyncWire.takes<ConfigService>().to<CacheService>((_) async {
+          throw StateError('Wave 1 async failure');
+        }),
+      ]);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(log, isEmpty);
+
+      slowCompleter.complete();
 
       await expectLater(
         buildFuture,
         throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            equals('Mid-wave error'),
+          isA<AsyncInitializationException>().having(
+            (e) => e.keys,
+            'keys',
+            equals([(CacheService, null)]),
           ),
         ),
       );
 
-      // Early wire must already be disposed as part of circuit rollback
-      expect(earlyDisposed, isTrue);
-      expect(lateDisposed, isFalse);
-
-      // Complete the slow wire; should be disposed upon completion
-      slowCompleter.complete();
-      await Future<void>.delayed(Duration.zero);
-      expect(lateDisposed, isTrue);
+      expect(
+        log,
+        equals(['dispose:DatabaseService(prod.db)', 'dispose:ConfigService']),
+      );
     });
 
-    test('absorbs errors from late-failing in-flight async wires without crashing the test zone', () async {
+    test('collects multiple failing async wires in the same wave into a single AsyncInitializationException', () async {
       final slowCompleter = Completer<void>();
 
       final buildFuture = Circuit.build([
@@ -469,24 +520,97 @@ void main() {
         }),
         AsyncWire<CacheService>(() async {
           await slowCompleter.future;
-          throw StateError('Secondary late failure');
+          throw const FormatException('Secondary late failure');
         }),
       ]);
 
-      await expectLater(
-        buildFuture,
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            equals('Initial failure'),
-          ),
+      await Future<void>.delayed(Duration.zero);
+      slowCompleter.complete();
+
+      AsyncInitializationException? caught;
+      try {
+        await buildFuture;
+      } on AsyncInitializationException catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isNotNull);
+      expect(
+        caught!.keys,
+        equals([(DatabaseService, null), (CacheService, null)]),
+      );
+      expect(caught.errors, hasLength(2));
+      expect(
+        caught.errors[0],
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          equals('Initial failure'),
         ),
       );
+      expect(
+        caught.errors[1],
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          equals('Secondary late failure'),
+        ),
+      );
+      expect(caught.stackTraces, hasLength(2));
+      expect(caught.stackTraces[0].toString(), isNotEmpty);
+      expect(caught.stackTraces[1].toString(), isNotEmpty);
 
-      // Trigger secondary late failure and ensure it is safely absorbed by Future.wait listener
-      slowCompleter.complete();
-      await Future<void>.delayed(Duration.zero);
+      final formatted = caught.toString();
+      expect(formatted, contains('AsyncInitializationException'));
+      expect(formatted, contains('2 failure(s)'));
+      expect(formatted, contains('[0] DatabaseService:'));
+      expect(formatted, contains('Initial failure'));
+      expect(formatted, contains('[1] CacheService:'));
+      expect(formatted, contains('Secondary late failure'));
+      expect(
+        formatted,
+        contains(caught.stackTraces[0].toString().split('\n').first),
+      );
+      expect(
+        formatted,
+        contains(caught.stackTraces[1].toString().split('\n').first),
+      );
+    });
+
+    test('sync Wire failure required by an AsyncWire rolls back initialized instances and throws AsyncInitializationException', () async {
+      var configDisposed = false;
+
+      AsyncInitializationException? caught;
+      try {
+        await Circuit.build([
+          AsyncWire(
+            () async => ConfigService('prod'),
+            onDispose: (_) => configDisposed = true,
+          ),
+          Wire.takes<ConfigService>().to<DatabaseService>((_) {
+            throw const FormatException('Sync dependency failed');
+          }),
+          AsyncWire.takes<DatabaseService>().to((db) async => UserService(db)),
+        ]);
+      } on AsyncInitializationException catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isNotNull);
+      expect(caught!.keys, equals([(UserService, null)]));
+      expect(caught.errors, hasLength(1));
+      expect(
+        caught.errors.single,
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          equals('Sync dependency failed'),
+        ),
+      );
+      expect(caught.stackTraces, hasLength(1));
+      expect(caught.toString(), contains('UserService'));
+      expect(caught.toString(), contains('Sync dependency failed'));
+      expect(configDisposed, isTrue);
     });
 
     test('6-level deep diamond DAG with mixed async and sync wires', () async {
@@ -706,6 +830,98 @@ void main() {
         );
       },
     );
+
+    test('runtime creating cycle trims non-cycle prefix and returns unmodifiable cycle list', () async {
+      late final Circuit circuit;
+      circuit = await Circuit.build([
+        Wire(() {
+          circuit.get<DatabaseService>();
+          return ConfigService('prefix');
+        }),
+        Wire(() {
+          circuit.get<CacheService>();
+          return DatabaseService('cycle-a');
+        }),
+        Wire(() {
+          circuit.get<DatabaseService>();
+          return CacheService('cycle-b');
+        }),
+      ]);
+      addTearDown(circuit.dispose);
+
+      CircularDependencyException? caught;
+      try {
+        circuit.get<ConfigService>();
+      } on CircularDependencyException catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isNotNull);
+      final cycle = caught!.cycle;
+      expect(
+        cycle,
+        equals([
+          (DatabaseService, null),
+          (CacheService, null),
+          (DatabaseService, null),
+        ]),
+      );
+      expect(() => cycle.add((ConfigService, null)), throwsUnsupportedError);
+    });
+
+    test('nullable singletons cache null, report initialized, and pass null to onDispose', () async {
+      var syncCalls = 0;
+      var asyncCalls = 0;
+      var syncDisposed = false;
+      var asyncDisposed = false;
+      String? disposedSyncValue = 'sentinel';
+      int? disposedAsyncValue = 42;
+
+      final circuit = await Circuit.build([
+        Wire<String?>(
+          () {
+            syncCalls++;
+            return null;
+          },
+          onDispose: (value) {
+            syncDisposed = true;
+            disposedSyncValue = value;
+          },
+        ),
+        AsyncWire<int?>(
+          () async {
+            asyncCalls++;
+            return null;
+          },
+          onDispose: (value) {
+            asyncDisposed = true;
+            disposedAsyncValue = value;
+          },
+        ),
+      ]);
+
+      expect(syncCalls, equals(0));
+      expect(circuit.isInitialized<String?>(), isFalse);
+      expect(asyncCalls, equals(1));
+      expect(circuit.isInitialized<int?>(), isTrue);
+
+      expect(circuit.get<String?>(), isNull);
+      expect(circuit.isInitialized<String?>(), isTrue);
+      expect(circuit.get<String?>(), isNull);
+      expect(syncCalls, equals(1));
+
+      expect(circuit.get<int?>(), isNull);
+      expect(asyncCalls, equals(1));
+
+      await circuit.dispose();
+
+      expect(syncDisposed, isTrue);
+      expect(disposedSyncValue, isNull);
+      expect(asyncDisposed, isTrue);
+      expect(disposedAsyncValue, isNull);
+      expect(circuit.isInitialized<String?>(), isFalse);
+      expect(circuit.isInitialized<int?>(), isFalse);
+    });
   });
 
   group('Reverse Topological Wave Disposal', () {
@@ -816,21 +1032,157 @@ void main() {
       circuit.get<UserService>();
       circuit.get<CacheService>();
 
-      await expectLater(
-        circuit.dispose(),
-        throwsA(
-          isA<DisposalException>().having(
-            (e) => e.errors.length,
-            'errors.length',
-            equals(3),
-          ),
-        ),
+      DisposalException? caught;
+      try {
+        await circuit.dispose();
+      } on DisposalException catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isNotNull);
+      expect(caught!.errors, hasLength(3));
+      expect(caught.stackTraces, hasLength(3));
+      expect(
+        caught.keys,
+        unorderedEquals([
+          (UserService, null),
+          (DatabaseService, null),
+          (CacheService, null),
+        ]),
       );
+
+      final formatted = caught.toString();
+      expect(formatted, contains('DisposalException'));
+      expect(formatted, contains('3 failure(s)'));
+      expect(formatted, contains('UserService'));
+      expect(formatted, contains('User cleanup failure'));
+      expect(formatted, contains('DatabaseService'));
+      expect(formatted, contains('DB close failure'));
+      expect(formatted, contains('CacheService'));
+      expect(formatted, contains('Cache flush failure'));
+      for (var i = 0; i < caught.stackTraces.length; i++) {
+        expect(formatted, contains('[$i] '));
+        final traceLine = caught.stackTraces[i].toString().split('\n').first;
+        expect(traceLine, isNotEmpty);
+        expect(formatted, contains(traceLine));
+      }
 
       // Verify that all instances still had their disposal callbacks invoked
       expect(dbDisposed, isTrue);
       expect(cacheDisposed, isTrue);
       expect(circuit.isDisposed, isTrue);
+    });
+
+    test('awaits async onDispose in parallel reverse wave order before starting parent wave', () async {
+      final userCompleter = Completer<void>();
+      final cacheCompleter = Completer<void>();
+      final log = <String>[];
+
+      final circuit = await Circuit.build([
+        Wire(
+          () => DatabaseService('db'),
+          onDispose: (_) async => log.add('dispose:DatabaseService:start'),
+        ),
+        Wire.takes<DatabaseService>().to(
+          (db) => UserService(db),
+          onDispose: (_) async {
+            log.add('dispose:UserService:start');
+            await userCompleter.future;
+            log.add('dispose:UserService:end');
+          },
+        ),
+        Wire.takes<DatabaseService>().to(
+          (_) => CacheService('cache'),
+          onDispose: (_) async {
+            log.add('dispose:CacheService:start');
+            await cacheCompleter.future;
+            log.add('dispose:CacheService:end');
+          },
+        ),
+      ]);
+
+      circuit.get<UserService>();
+      circuit.get<CacheService>();
+
+      final disposeFuture = circuit.dispose();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        log,
+        containsAll([
+          'dispose:UserService:start',
+          'dispose:CacheService:start',
+        ]),
+      );
+      expect(log, isNot(contains('dispose:DatabaseService:start')));
+
+      userCompleter.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(log, isNot(contains('dispose:DatabaseService:start')));
+
+      cacheCompleter.complete();
+      await disposeFuture;
+
+      final dbStartIndex = log.indexOf('dispose:DatabaseService:start');
+      expect(dbStartIndex, greaterThan(log.indexOf('dispose:UserService:end')));
+      expect(
+        dbStartIndex,
+        greaterThan(log.indexOf('dispose:CacheService:end')),
+      );
+    });
+
+    test('concurrent double dispose while async disposal is in flight invokes onDispose once', () async {
+      final disposeCompleter = Completer<void>();
+      var disposeCount = 0;
+
+      final circuit = await Circuit.build([
+        Wire(
+          () => DatabaseService('db'),
+          onDispose: (_) async {
+            disposeCount++;
+            await disposeCompleter.future;
+          },
+        ),
+      ]);
+      circuit.get<DatabaseService>();
+
+      final first = circuit.dispose();
+      final second = circuit.dispose();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(disposeCount, equals(1));
+      expect(circuit.isDisposed, isTrue);
+
+      disposeCompleter.complete();
+      await Future.wait([first, second]);
+
+      expect(disposeCount, equals(1));
+      expect(circuit.isDisposed, isTrue);
+    });
+
+    test('re-entrant dispose inside sync factory does not cache instance and invokes onDispose', () async {
+      final disposedPaths = <String>[];
+      Future<void>? pendingDispose;
+      late final Circuit circuit;
+
+      circuit = await Circuit.build([
+        Wire(() {
+          pendingDispose = circuit.dispose();
+          return DatabaseService('reentrant.db');
+        }, onDispose: (db) => disposedPaths.add(db.path)),
+      ]);
+
+      final db = circuit.get<DatabaseService>();
+      await pendingDispose;
+
+      expect(db.path, equals('reentrant.db'));
+      expect(circuit.isDisposed, isTrue);
+      expect(circuit.isInitialized<DatabaseService>(), isFalse);
+      expect(disposedPaths, equals(['reentrant.db']));
+      expect(
+        () => circuit.get<DatabaseService>(),
+        throwsA(isA<DisposedCircuitException>()),
+      );
     });
 
     test(
@@ -1068,5 +1420,135 @@ void main() {
         throwsA(isA<CircularDependencyException>()),
       );
     });
+
+    test(
+      'TriggerWire factory failure does not poison cache and retries cleanly',
+      () async {
+        var calls = 0;
+        final circuit = await Circuit.build([
+          TriggerWire<CounterAction>(() {
+            calls++;
+            if (calls == 1) {
+              throw const FormatException('Action init failed');
+            }
+            return CounterAction();
+          }),
+        ]);
+        addTearDown(circuit.dispose);
+
+        expect(
+          () => circuit.get<CounterAction>(),
+          throwsA(isA<FormatException>()),
+        );
+        expect(circuit.isInitialized<CounterAction>(), isFalse);
+
+        final action = circuit.get<CounterAction>();
+        expect(calls, equals(2));
+        expect(action(), equals(1));
+        expect(circuit.isInitialized<CounterAction>(), isTrue);
+      },
+    );
+
+    test(
+      'TriggerWire depending on an AsyncWire resolves lazily after build',
+      () async {
+        var actionCreated = false;
+        final circuit = await Circuit.build([
+          AsyncWire(() async => DatabaseService('async-action.db')),
+          TriggerWire.takes<DatabaseService>().to((db) {
+            actionCreated = true;
+            return CheckDbAction(db);
+          }),
+        ]);
+        addTearDown(circuit.dispose);
+
+        expect(actionCreated, isFalse);
+        final action = circuit.get<CheckDbAction>();
+        expect(actionCreated, isTrue);
+        expect(action(), equals('async-action.db'));
+      },
+    );
+  });
+
+  group('Structured Failure Context', () {
+    test(
+      'AsyncInitializationException exposes waveLevel and rollbackErrors',
+      () async {
+        const rollbackError = FormatException('close failed');
+        AsyncInitializationException? caught;
+
+        try {
+          await Circuit.build([
+            AsyncWire<DatabaseService>(
+              () async => DatabaseService('open.db'),
+              onDispose: (_) => throw rollbackError,
+            ),
+            AsyncWire.takes<DatabaseService>().to<UserService>(
+              (_) async => throw StateError('wave 1 boom'),
+            ),
+          ]);
+        } on AsyncInitializationException catch (e) {
+          caught = e;
+        }
+
+        expect(caught, isNotNull);
+        expect(caught!.waveLevel, equals(1));
+        expect(caught.keys, equals([(UserService, null)]));
+        expect(caught.rollbackErrors, hasLength(1));
+
+        final rollback = caught.rollbackErrors.single;
+        expect(rollback.key, equals((DatabaseService, null)));
+        expect(rollback.waveLevel, equals(0));
+        expect(rollback.error, same(rollbackError));
+        expect(rollback.toString(), contains('DatabaseService'));
+        expect(rollback.toString(), contains('wave 0'));
+
+        final formatted = caught.toString();
+        expect(formatted, contains('Rollback disposal failures (1):'));
+        expect(
+          formatted,
+          contains('DatabaseService (wave 0): FormatException: close failed'),
+        );
+      },
+    );
+
+    test(
+      'DisposalException.entries attributes each failure to key and waveLevel',
+      () async {
+        final dbError = StateError('db close failed');
+        const userError = FormatException('user close failed');
+        final circuit = await Circuit.build([
+          Wire<DatabaseService>(
+            () => DatabaseService('root.db'),
+            onDispose: (_) => throw dbError,
+          ),
+          Wire.takes<DatabaseService>().to(
+            UserService.new,
+            onDispose: (_) => throw userError,
+          ),
+        ]);
+        circuit.get<UserService>();
+
+        DisposalException? caught;
+        try {
+          await circuit.dispose();
+        } on DisposalException catch (e) {
+          caught = e;
+        }
+
+        expect(caught, isNotNull);
+        expect(caught!.entries, hasLength(2));
+        expect(caught.entries[0].key, equals((UserService, null)));
+        expect(caught.entries[0].waveLevel, equals(1));
+        expect(caught.entries[0].error, same(userError));
+        expect(caught.entries[1].key, equals((DatabaseService, null)));
+        expect(caught.entries[1].waveLevel, equals(0));
+        expect(caught.entries[1].error, same(dbError));
+
+        final formatted = caught.toString();
+        expect(formatted, contains('UserService (wave 1):'));
+        expect(formatted, contains('DatabaseService (wave 0):'));
+      },
+    );
   });
 }

@@ -32,6 +32,31 @@ void main() {
       expect(copy.uninitializedWireCount, 3);
       expect(copy == summary, isFalse);
     });
+
+    test('parses explicit status values including empty ready circuit', () {
+      const cases = <(String, CircuitLifecycleStatus, int, int, bool)>[
+        ('building', .building, 0, -1, false),
+        ('ready', .ready, 0, -1, false),
+        ('failed', .failed, 2, 1, false),
+        ('disposed', .disposed, 2, 1, true),
+      ];
+
+      for (final (rawStatus, expectedStatus, wireCount, maxLevel, isDisposed)
+          in cases) {
+        final CircuitSummary summary = .fromJson({
+          'id': 'circuit_$rawStatus',
+          'wireCount': wireCount,
+          'initializedWireCount': 0,
+          'maxLevel': maxLevel,
+          'isDisposed': isDisposed,
+          'status': rawStatus,
+        });
+        expect(summary.status, expectedStatus);
+        expect(summary.wireCount, wireCount);
+        expect(summary.maxLevel, maxLevel);
+        expect(summary.isDisposed, isDisposed);
+      }
+    });
   });
 
   group('WireNode Model', () {
@@ -193,7 +218,54 @@ void main() {
       expect(mermaid, contains('wire_B --> wire_D'));
       expect(mermaid, contains('wire_C --> wire_D'));
       expect(mermaid, contains('classDef initialized'));
+      expect(mermaid, isNot(contains('classDef actionInitialized')));
     });
+
+    test(
+      'toMermaid styles action nodes with stadium shape and teal classes',
+      () {
+        const actionWire = WireNode(
+          key: 'SendEmailAction',
+          dependencies: ['A'],
+          isAsync: false,
+          isAction: true,
+          topologicalLevel: 1,
+          isInitialized: false,
+        );
+        const initActionWire = WireNode(
+          key: 'LogAction',
+          dependencies: [],
+          isAsync: false,
+          isAction: true,
+          topologicalLevel: 0,
+          isInitialized: true,
+        );
+        final actionGraph = CircuitGraphData(
+          id: 'circuit_actions',
+          isDisposed: false,
+          wireCount: 3,
+          wires: [graph.wires.first, initActionWire, actionWire],
+          waves: {
+            0: [graph.wires.first, initActionWire],
+            1: [actionWire],
+          },
+          maxWaveLevel: 1,
+          topologicalOrder: ['A', 'LogAction', 'SendEmailAction'],
+        );
+
+        final mermaid = actionGraph.toMermaid();
+        expect(mermaid, contains('wire_A["A"]'));
+        expect(mermaid, contains('wire_LogAction(["LogAction"])'));
+        expect(mermaid, contains('wire_SendEmailAction(["SendEmailAction"])'));
+        expect(mermaid, contains('classDef actionInitialized '));
+        expect(mermaid, contains('classDef actionUninitialized '));
+        expect(mermaid, contains('class wire_LogAction actionInitialized;'));
+        expect(
+          mermaid,
+          contains('class wire_SendEmailAction actionUninitialized;'),
+        );
+      },
+    );
 
     test('exports valid SVG markup with nodes and spline paths', () {
       final svg = graph.toSvg();
@@ -220,5 +292,39 @@ void main() {
       expect(reconstructed.waves.length, graph.waves.length);
       expect(reconstructed.topologicalOrder, graph.topologicalOrder);
     });
+
+    test(
+      'handles empty graph with maxWaveLevel -1 in exports and JSON roundtrip',
+      () {
+        final emptyGraph = CircuitGraphData(
+          id: 'circuit_empty',
+          isDisposed: false,
+          wireCount: 0,
+          wires: const [],
+          waves: const {},
+          maxWaveLevel: -1,
+          topologicalOrder: const [],
+        );
+
+        expect(emptyGraph.maxWaveLevel, -1);
+        expect(emptyGraph.computeCriticalPath(), isEmpty);
+        expect(emptyGraph.toMermaid(), 'flowchart TD');
+
+        final svg = emptyGraph.toSvg();
+        expect(svg, startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
+        expect(svg, contains('viewBox="0 0 80.0 120.0"'));
+        expect(svg, contains('width="80.0" height="120.0"'));
+        expect(svg, isNot(contains('<rect')));
+        expect(svg, isNot(contains('<path')));
+        expect(svg, endsWith('</svg>\n'));
+
+        final CircuitGraphData roundtripped = .fromJson(emptyGraph.toJson());
+        expect(roundtripped.wireCount, 0);
+        expect(roundtripped.wires, isEmpty);
+        expect(roundtripped.waves, isEmpty);
+        expect(roundtripped.maxWaveLevel, -1);
+        expect(roundtripped.topologicalOrder, isEmpty);
+      },
+    );
   });
 }

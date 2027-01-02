@@ -298,7 +298,7 @@ class CircuitryDevToolsController(final CircuitryServiceClient _client)
                 debugTag: debugTag,
                 wireCount: 0,
                 initializedWireCount: 0,
-                maxLevel: 0,
+                maxLevel: -1,
                 isDisposed: false,
                 status: CircuitLifecycleStatus.building,
               ),

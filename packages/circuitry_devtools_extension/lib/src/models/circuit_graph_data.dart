@@ -169,7 +169,8 @@ final class CircuitGraphData({
         for (final wire in levelWires) {
           final id = sanitize(wire.key);
           final label = wire.key.replaceAll('"', r'\"');
-          buffer.writeln('    $id["$label"]');
+          final node = wire.isAction ? '$id(["$label"])' : '$id["$label"]';
+          buffer.writeln('    $node');
         }
         buffer.writeln('  end');
       }
@@ -177,7 +178,8 @@ final class CircuitGraphData({
       for (final wire in wires) {
         final id = sanitize(wire.key);
         final label = wire.key.replaceAll('"', r'\"');
-        buffer.writeln('  $id["$label"]');
+        final node = wire.isAction ? '$id(["$label"])' : '$id["$label"]';
+        buffer.writeln('  $node');
       }
     }
 
@@ -196,11 +198,23 @@ final class CircuitGraphData({
       buffer.writeln(
         '  classDef uninitialized fill:#fff3cd,stroke:#ffc107,stroke-width:2px;',
       );
+      final hasActions = wires.any((w) => w.isAction);
+      if (hasActions) {
+        buffer.writeln(
+          '  classDef actionInitialized fill:#d1f2eb,stroke:#0d9488,stroke-width:2px;',
+        );
+        buffer.writeln(
+          '  classDef actionUninitialized fill:#f0fdfa,stroke:#0d9488,stroke-width:2px,stroke-dasharray: 5 5;',
+        );
+      }
       for (final wire in wires) {
         final id = sanitize(wire.key);
-        final statusClass = wire.isInitialized
-            ? 'initialized'
-            : 'uninitialized';
+        final statusClass = switch ((wire.isAction, wire.isInitialized)) {
+          (true, true) => 'actionInitialized',
+          (true, false) => 'actionUninitialized',
+          (false, true) => 'initialized',
+          (false, false) => 'uninitialized',
+        };
         buffer.writeln('  class $id $statusClass;');
       }
     }

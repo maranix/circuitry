@@ -1,5 +1,19 @@
 # Decisions
 
+## 2027-01-02: Collect-All AsyncWave Resolution with AsyncInitializationException
+
+- **Status:** agreed
+- **Choice:** Use `Future.wait(..., eagerError: false)` per topological async wave so all in-flight wires settle before `Circuit.build` runs reverse-wave rollback, and report one or more wave failures via a single `AsyncInitializationException` carrying `waveLevel`, `keys`, `errors`, `stackTraces`, and any `rollbackErrors` (`List<WireDisposalError>`) encountered during rollback, with the full per-failure report in `toString()`. `DisposalException` shares the same formatter and exposes `entries: List<WireDisposalError>` (alongside `keys`, `errors`, and `stackTraces`).
+- **Reason:** Settling in-flight siblings ensures rollback never disposes dependencies while dependents are still running, and a single exception shape handles both single and multiple concurrent failures uniformly.
+- **Alternative:** Keeping `eagerError: true` (risks disposing dependencies out from under running siblings and drops concurrent failures) or throwing distinct exception shapes for 1 vs N failures.
+
+## 2027-01-02: Read-Only CircuitGraphView, Lazy Reverse Adjacency, and Snapshot Introspection
+
+- **Status:** agreed
+- **Choice:** Expose `Circuit.graph` as read-only `CircuitGraphView` while keeping `CircuitGraph` internal and immutable after `compile()`; compute `reverseDependencies` lazily on first access; return `maxLevel == -1` for empty graphs; capture a true immutable point-in-time snapshot of `isInitialized` in `CircuitIntrospection.of` (retaining only `CircuitGraphView` so snapshots do not pin live instances or affect `forceResolveWire`); and drop `K extends Enum` from builder `.to<T>` (`{Enum? tag}`).
+- **Reason:** Prevents mutating or recompiling a live graph, eliminates reverse-adjacency compile cost in release builds that never call `inspect()` or `dependentsOf()`, separates empty graphs from level-0 root graphs, guarantees consistent snapshot reads without retaining container instances, and lets single explicit type arguments like `.to<Service>` compile.
+- **Alternative:** Precomputing `reverseDependencies` in `compile()` (wasted cost when uninspected), exporting `CircuitGraph` publicly (leaks mutators and `compile()`), returning `0` for empty `maxLevel` (ambiguous with root-only graphs), live-reading `Circuit` from `CircuitIntrospection` (breaks snapshot semantics and retains instances), or keeping `K extends Enum` on `.to<T, K>` (breaks `.to<T>`, trading off dot-shorthands on `.to`).
+
 ## 2026-12-29: Deprecate `registerCircuitryDevToolsExtension()` in Favor of `CircuitRegistry.instance.registerVmServiceExtensions()`
 
 - **Status:** agreed
@@ -79,17 +93,11 @@
 
 ## 2026-11-17: Fail-Fast AsyncWave Resolution with Immediate Rollback
 
-- **Status:** agreed
-- **Choice:** Configure `Future.wait` during async wave resolution with `eagerError: true` and guarded post-completion lifecycle teardown for late-completing in-flight wires (`if (_isDisposed) await wire.disposeInstance(instance)`).
-- **Reason:** Prevents circuit initialization from stalling on slow or hanging concurrent async operations when another wire in the same wave has already failed, while maintaining strict leak-free instance disposal.
-- **Alternative:** Default `eagerError: false` waiting for all futures in the wave to complete before teardown and error propagation.
+- **Status:** superseded (by 2027-01-02 Collect-All AsyncWave Resolution with AsyncInitializationException)
 
 ## 2026-11-17: On-Demand Introspection and Compile-Time Reverse Adjacency (Issue #4)
 
-- **Status:** agreed
-- **Choice:** Precompute `reverseDependencies` in `CircuitGraph.compile()` and expose on-demand immutable snapshots via `circuit.inspect()` (`CircuitIntrospection`) without storing extra diagnostic fields in `Circuit`.
-- **Reason:** Enables instant O(1) direct dependent queries and tree-shakes 100% of introspection and export logic in production builds where `inspect()` is unused.
-- **Alternative:** Storing live mutable telemetry state, Stopwatches, or observers inside `Circuit`, which incurs memory and GC overhead in release builds.
+- **Status:** superseded (by 2027-01-02 Read-Only CircuitGraphView, Lazy Reverse Adjacency, and Snapshot Introspection)
 
 ## 2026-11-17: Ambient CircuitRegistry and VM Service Extension Endpoints (Issue #11)
 
@@ -108,7 +116,7 @@
 ## 2026-11-24: Type-Indexed Fast-Path and Single-Hash Hot-Path Retrieval
 
 - **Status:** agreed
-- **Choice:** Maintain an internal `Map<Type, Object?> _untaggedInstances` fast-path cache alongside `_instances`, and adopt single-hash lookup assignment (`final cached = _instances[key]; if (cached != null) return cached;`).
+- **Choice:** Store untagged singletons exclusively in `Map<Type, Object?> _untaggedInstances` and tagged singletons exclusively in `Map<WireKey, Object?> _instances`, using a private `_nullSentinel` to distinguish cached `null` from a cache miss in a single-hash lookup (`final cached = _untaggedInstances[T]; if (cached != null) ...`).
 - **Reason:** Eliminates record tuple allocations `(T, null)` on every `circuit.get<T>()` read and avoids double-hash traversals (`containsKey` + `[]`). Benchmarks proved a 267%–332% throughput improvement (from 7.9M ops/sec to 32.1M–34.1M ops/sec) and reduced lookup latency from 126 ns down to 29–31 ns with zero API breaking changes.
 - **Alternative:** Rewriting DAG compilation wave bucketing into a manual bucket loop was rejected after empirical benchmarking revealed it added list allocation overhead and was up to 25% slower on small graphs (10–35 nodes) compared to Dart's optimized iterable filtering.
 
@@ -134,7 +142,7 @@
 ## 2026-11-24: CircuitAction Blueprint and TriggerWire Action Singleton Recipes
 
 - **Status:** agreed
-- **Choice:** Introduce the `CircuitAction` blueprint marker interface and the dedicated `TriggerWire<T extends CircuitAction>` recipe class with `TriggerWireBuilder`, enforcing at compile time that wired action types implement `CircuitAction`. Trigger wires are evaluated lazily on first access via `circuit.get<T>()`, memoized as singletons in `_instances`, and participate in DAG compile-time validation, cycle detection, topological levels, and reverse-wave disposal. Container retrieval remains strictly synchronous (`circuit.get<T>()`).
+- **Choice:** Introduce the `CircuitAction` blueprint marker interface and the dedicated `TriggerWire<T extends CircuitAction>` recipe class with `TriggerWireBuilder`, enforcing at compile time that wired action types implement `CircuitAction`. Trigger wires are evaluated lazily on first access via `circuit.get<T>()`, memoized as singletons in the circuit, and participate in DAG compile-time validation, cycle detection, topological levels, and reverse-wave disposal. Container retrieval remains strictly synchronous (`circuit.get<T>()`).
 - **Reason:** Provides a first-class, type-safe blueprint for executable actions and callable domain services without polluting `Wire` or `AsyncWire` with `.action` or `.toAction` APIs. Instantiating the action once on first access and retaining it eliminates garbage collection churn and memory allocation overhead on subsequent invocations. Actions implement native Dart callable signatures (`call(...)`) with arbitrary parameters and return types (sync or async) without boxing into generic input/output tuples or restricting nullability.
 - **Alternative:** Container-level transient factory recreation on every `get()` was rejected due to excessive memory and GC churn, as well as the impossibility of asynchronous factories without introducing `getAsync`. Generic callback registration was rejected because arbitrary functions lack traceability, debugging metadata, and dependency structure. Adding `.action`/`.toAction` to `Wire` was rejected as API bloat.
 

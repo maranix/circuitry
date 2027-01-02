@@ -9,19 +9,19 @@ circuitry/
 ├── packages/
 │   ├── circuitry/                 # Pure Dart runtime dependency injection engine (~28 KB)
 │   │   ├── benchmark/             # Performance benchmark suite (hot-path retrieval & compilation)
+│   │   │   ├── _harness.dart
 │   │   │   ├── compilation_benchmark.dart
 │   │   │   └── retrieval_benchmark.dart
 │   │   ├── lib/
-│   │   │   ├── circuitry.dart     # Library entry point (wires, circuit, exceptions, registry)
+│   │   │   ├── circuitry.dart     # Library entry point (wires, circuit, exceptions, CircuitGraphView, introspection, registry)
 │   │   │   └── src/               # Modular source files
 │   │   │       ├── circuit.dart   # Circuit container and runtime lifecycle
 │   │   │       ├── exceptions.dart# CircuitException hierarchy with primary constructors
-│   │   │       ├── extensions.dart# WireKeyFormatting extension
-│   │   │       ├── graph.dart     # CircuitGraph: DAG compiler, static validation, wave precomputation, reverse index
-│   │   │       ├── introspection.dart # CircuitIntrospection, WireDescriptor, Mermaid/JSON export
-│   │   │       ├── registry.dart  # CircuitRegistry, CircuitDescriptor, VM Service extensions
+│   │   │       ├── graph.dart     # CircuitGraph (internal) & CircuitGraphView (public read-only view)
+│   │   │       ├── introspection.dart # CircuitIntrospection snapshot, WireDescriptor, Mermaid/JSON export
+│   │   │       ├── registry.dart  # CircuitRegistry, CircuitDescriptor, CircuitStatus, VM Service extensions
 │   │   │       ├── utils.dart     # Internal formatting and utility functions
-│   │   │       └── wire.dart      # WireKey, CircuitWire, Wire, AsyncWire, TriggerWire, CircuitAction, builders
+│   │   │       └── wire.dart      # WireKey, WireKeyFormatting, CircuitWire, Wire, AsyncWire, TriggerWire, CircuitAction, builders
 │   │   └── test/                  # Unit tests (DAG validation, waves, laziness, disposal, registry)
 │   ├── circuitry_analyzer_plugin/ # First-party Dart Analysis Server plugin
 │   │   ├── lib/
@@ -186,41 +186,49 @@ flowchart TD
 - Dependency identifiers are Dart 3 record tuples.
 - Untagged dependencies use `(T, null)`.
 - Tagged dependencies constrain tags to enum values (`(T, K)` where `K extends Enum`).
-- Enables Dart dot-shorthands (e.g. `tag: .prod`, `tag: .fast`) and allows multiple distinct registrations of the same generic Dart type without collisions.
-- **Type-Indexed Fast Path**: To eliminate record tuple allocation overhead on hot paths, `Circuit` maintains an internal `Map<Type, Object?> _untaggedInstances` fast-path index alongside `_instances`. Calls to `circuit.get<T>()` query `_untaggedInstances[T]` directly in a single hash lookup with zero record allocations, delivering >55M ops/sec (~16–18 ns net latency in AOT builds; see `README.md` for full environment specs). Tagged queries (`getTagged<T, K>(tag)`) delegate directly to `_getByKey((T, tag))` which performs single-hash lookup assignment on `_instances[key]`.
+- Enables multiple distinct registrations of the same generic Dart type without collisions. Because `Wire.tag`, `AsyncWire.tag`, `TriggerWire.tag`, and `takesTagged` infer `K` from the tag argument, Dart dot-shorthands (e.g. `tag: .prod`) require an explicit concrete enum context type (such as `Wire.tag<DatabaseService, Environment>(..., tag: .prod)`).
+- **Single Untagged Instance Map & Type-Indexed Fast Path**: To eliminate record tuple allocation overhead and duplicate map writes, `Circuit` stores untagged singletons exclusively in `Map<Type, Object?> _untaggedInstances` and tagged singletons exclusively in `Map<WireKey, Object?> _instances`. A private `_nullSentinel` distinguishes a cached `null` instance from a cache miss in a single hash lookup. `circuit.get<T>()` queries `_untaggedInstances[T]` directly with zero record allocations (see `README.md` for measured AOT numbers), while `getTagged<T, K>(tag)` queries `_instances[(T, tag)]`.
 
 ### 5. Declarative Wire Recipes (`CircuitWire`, `Wire<T>`, `AsyncWire<T>`, `TriggerWire<T extends CircuitAction>`)
+- `WireKeyFormatting` lives in `src/wire.dart` alongside the wire types and delegates to `formatWireKey`.
 - `Wire<T>`: Synchronous lazy singletons, constructed on first read or when required by an `AsyncWire` during build.
 - `AsyncWire<T>`: Asynchronous singletons resolved in parallel topological waves during `Circuit.build(wires)`.
-- `TriggerWire<T extends CircuitAction>`: Actionable, callable singletons enforcing that `T` implements the `CircuitAction` blueprint marker interface at compile time. Instantiated lazily on first read, memoized in container storage for O(1) subsequent access without recreation/GC churn, and callable using native Dart `call(...)` syntax.
-- Fluent accumulator chaining (`Wire.takes`, `AsyncWire.takes`, `TriggerWire.takes` backed by internal `WireBuilder` / `AsyncWireBuilder` / `TriggerWireBuilder` hidden from public exports) allows type-safe dependency declarations:
+- `TriggerWire<T extends CircuitAction>`: Actionable, callable singletons enforcing that `T` implements the `CircuitAction` blueprint marker interface at compile time. Instantiated lazily on first read, memoized in container storage (`_untaggedInstances` or `_instances`) for O(1) subsequent access without recreation/GC churn, and callable using native Dart `call(...)` syntax.
+- Fluent accumulator chaining (`Wire.takes`, `AsyncWire.takes`, `TriggerWire.takes`, backed by shared `_WireBuilderBase` and internal `WireBuilder` / `AsyncWireBuilder` / `TriggerWireBuilder` hidden from public exports) deduplicates repeated dependency keys via `_deduplicateKeys` and allows type-safe dependency declarations:
   - 1-dependency accumulator passes directly to 1-arg constructor/tear-off (`.to(UserService.new)`).
   - Multi-dependency accumulator unpacks nested record tuples (`(deps) => OrderService(deps.$1, deps.$2)`).
+  - Builder `.to<T>` takes `{Enum? tag}` (dropping `K extends Enum`) so single explicit type arguments such as `.to<UserService>(...)` compile, trading off dot-shorthands on `.to`.
 
 ### 6. DAG Static Validation & Parallel Topological Wave Resolution
+- `Circuit.graph` exposes the read-only `CircuitGraphView` interface; `CircuitGraph` remains internal (`circuitry.dart` exports only `CircuitGraphView`) and becomes immutable after `compile()` (calling `compile()` a second time throws `StateError`).
 - `Circuit.build(wires)` instantiates `CircuitGraph(wires)..compile()` to execute full DAG validation before instantiation:
-  - Duplicate keys throw `DuplicateWireException`
+  - Duplicate keys throw `DuplicateWireException` (checked in the same single pass that builds the wire map)
   - Missing dependencies throw `MissingWireException`
-  - Cycles throw `CircularDependencyException` with cycle paths
-- `CircuitGraph` exposes validation methods (`validateDuplicates()`, `validateDependencies()`, `detectCycles()`, `computeTopologicalLevels()`) for isolated testing and maintenance.
-- Precomputes topological levels and wave buckets (`wiresByLevel`, `asyncWiresByLevel`) in a single pass over the wire map during `compile()`, keeping compilation O(V + E) even for deep dependency chains instead of filtering once per wave, and providing O(1) wave access.
-- Resolves `AsyncWire`s in parallel topological waves using `Future.wait` with fail-fast semantics (`eagerError: true`). On the first failure, `Circuit.build` emits the failure event, then tears down partially initialized instances in reverse topological order, safely disposing late-completing in-flight async singletons before rethrowing.
+  - Cycles throw `CircularDependencyException` with trimmed, unmodifiable cycle paths (runtime resolution also trims and freezes cycle paths)
+- `CircuitGraph` exposes validation methods (`validateDuplicates()`, `validateDependencies()`, `detectCycles()`, `computeTopologicalLevels()`) for isolated testing and maintenance. Both `detectCycles()` and `computeTopologicalLevels()` use iterative DFS (avoiding stack overflow on deep chains), and `computeTopologicalLevels()` guards against cycles even when called directly.
+- Empty graphs return `maxLevel == -1`; `wiresAtLevel` and `asyncWiresAtLevel` throw `RangeError` for out-of-range indices (including empty graphs).
+- Precomputes topological levels and wave buckets (`wiresByLevel`, `asyncWiresByLevel`) in a single pass over the wire map during `compile()`, keeping compilation O(V + E) even for deep dependency chains and providing O(1) wave access.
+- Resolves `AsyncWire`s in parallel topological waves using `Future.wait(..., eagerError: false)`. All in-flight wires in a failing wave settle before `Circuit.build` emits `circuit_failed` and rolls back initialized instances in reverse topological order (disposing late-resolving wires if `dispose()` ran concurrently), throwing a single `AsyncInitializationException` carrying `waveLevel`, `keys`, `errors`, `stackTraces`, and any `rollbackErrors` (`List<WireDisposalError>`) with the full per-failure report in `toString()`.
+- If a synchronous factory re-entrantly calls `dispose()` during resolution, `_resolveSyncWire` skips caching and runs best-effort disposal on the returned instance.
 
 ### 7. Reverse Topological Wave Disposal
-- `Circuit.dispose()` performs idempotent teardown in reverse topological dependency waves (`leaves -> roots`), ensuring consumers are disposed before their underlying dependencies.
-- Executes `onDispose` callbacks concurrently across each level, aggregating failures into `DisposalException`. Subsequent calls are safe no-ops.
+- `Circuit.dispose()` performs idempotent teardown in reverse topological dependency waves (`leaves -> roots`), ensuring consumers are disposed before their underlying dependencies. Concurrent or repeated calls await the in-flight `_disposeFuture` and treat subsequent calls as safe no-ops. `isKeyInitialized`, `isInitialized`, and `isInitializedTagged` return `false` once `dispose()` begins.
+- Executes `onDispose` callbacks concurrently across each level, aggregating failures into `DisposalException` (with `entries: List<WireDisposalError>` carrying `key`, `waveLevel`, `error`, and `stackTrace` alongside `keys`, `errors`, and `stackTraces`, sharing the same multi-failure `toString()` formatter as `AsyncInitializationException`).
 
-### 8. Introspection & Reverse Adjacency Querying (Issue #4)
-- `CircuitGraph` precomputes an unmodifiable `reverseDependencies` map (`depKey -> dependents`) during `compile()`, enabling instant O(1) direct dependent lookups and iterative BFS transitive resolution via `dependentsOf(key, {bool transitive = false})` and `dependenciesOf(key, {bool transitive = false})`.
-- `circuit.inspect()` returns an immutable `CircuitIntrospection` snapshot capturing `WireDescriptor` states (`isInitialized`, `isAsync`, `topologicalLevel`), wave groupings (`waves`), `maxWaveLevel`, and `topologicalOrder`.
-- Exports valid `flowchart TD` Mermaid markup via `toMermaid({bool showStatus = true, bool groupByWave = true})` with wave subgraphs and initialization styling, plus structured `toJson()` data serialization.
+### 8. Introspection & Lazy Reverse Adjacency Querying (Issue #4)
+- `CircuitGraph` computes `reverseDependencies` (`depKey -> dependents`) **lazily** on first access rather than during `compile()`, so release builds that never call `inspect()` or `dependentsOf()` pay zero compile-time CPU or memory overhead. `dependentsOf(key, {bool transitive = false})` and `dependenciesOf(key, {bool transitive = false})` cache frozen direct dependencies and use iterative BFS for transitive queries.
+- `circuit.inspect()` (`CircuitIntrospection.of(circuit)`) returns a true immutable point-in-time snapshot (`_CircuitIntrospectionSnapshot`) capturing `WireDescriptor` states (`isInitialized`, `isAsync`, `isAction`, `topologicalLevel`, `dependencies`), `waves`, `maxWaveLevel` (`-1` when empty), and `topologicalOrder`. It retains only the immutable `CircuitGraphView` so snapshots do not pin live singleton instances or affect `forceResolveWire`.
+- `WireDescriptor` equality and `hashCode` include `dependencies` (element-wise comparison).
+- `toMermaid({bool showStatus = true, bool groupByWave = true})` computes collision-free deterministic sanitized node IDs (adding `_2`, `_3`, ... suffixes on collision), escapes labels, and emits deduplicated edges in a single pass; `toJson()` serializes the snapshot directly.
 - Zero runtime or memory overhead when uninspected; 100% tree-shaken by the Dart compiler in production release builds.
 
 ### 9. DevTools Integration & Ambient Registry (Issue #11)
-- `CircuitRegistry` in `src/registry.dart` tracks live `Circuit` instances and optional `debugTag` exclusively in debug mode. In profile and release modes (when assertions are disabled), `debugTag`, `CircuitRegistry`, and all its methods and properties are complete no-ops, with VM service extensions omitted and telemetry calls tree-shaken by the compiler for zero memory and runtime overhead.
-- Standard Dart VM Service extensions (`ext.circuitry.getCircuits`, `ext.circuitry.getCircuitGraph`, `ext.circuitry.forceResolveWire`) are registered via `dart:developer` through explicit registration methods (`CircuitRegistry.instance.registerVmServiceExtensions()`). External DevTools clients query container states and DAG graphs over the wire and force on-demand singleton initialization.
-- Calling `CircuitRegistry.instance.unregisterVmServiceExtensions()` disables active extension invocation responses and silences live event streams.
-- Real-time container lifecycle events (`circuit_building`, `circuit_ready`, `circuit_failed`, `circuit_disposed`, `wire_resolved`) are streamed to the `'Circuitry'` extension stream via `developer.postEvent`.
+- `CircuitRegistry` in `src/registry.dart` tracks live `Circuit` instances in `_CircuitEntry` records carrying `circuit`, mutable `debugTag`, and `CircuitStatus` (`building`, `ready`, `failed`, `disposed`), exposed via `CircuitDescriptor.status` exclusively in debug mode. In profile and release modes (when assertions are disabled), `debugTag`, `CircuitRegistry`, and all its methods and properties are complete no-ops, with VM service extensions omitted and telemetry calls tree-shaken by the compiler for zero memory and runtime overhead.
+- `CircuitRegistry.instance.isEnabled` reports whether VM service extensions and telemetry are active (`areExtensionsRegistered` is `@Deprecated('Use isEnabled instead.')`).
+- Standard Dart VM Service extensions (`ext.circuitry.getCircuits`, `ext.circuitry.getCircuitGraph`, `ext.circuitry.forceResolveWire`) are registered once per VM isolate via `CircuitRegistry.instance.registerVmServiceExtensions()` (`ArgumentError` for already-registered names is ignored while unexpected errors propagate without enabling telemetry).
+- Calling `CircuitRegistry.instance.unregisterVmServiceExtensions()` sets `_enabled = false` to disable active extension responses (returning error responses) and silence live event streams. Because `dart:developer` has no `unregisterExtension` API, the handlers remain registered in the VM isolate while disabled (`clear()` behaves the same way for handler registrations).
+- All three handlers return an error response when disabled or in profile/release modes. `handleForceResolveWire` rejects disposed circuits, non-`ready` circuits (`status != .ready`), missing keys, and ambiguous formatted keys matching more than one `WireKey`.
+- Real-time container lifecycle events (`circuit_building`, `circuit_ready`, `circuit_failed`, `circuit_disposed`, `wire_resolved`) are streamed to the `'Circuitry'` extension stream via `developer.postEvent`. `onCircuitReady` and `onCircuitFailed` emit the entry's current `debugTag`.
 - Automatic extension registration has been decoupled from `packages/circuitry` and `packages/circuitry_flutter` so the core DI engine remains an ultra-lightweight (~28 KB) pure Dart package without embedding a 15 MB DevTools web bundle.
 
 ### 10. DevTools Extension UI: Interactive DAG Visualizer & Wave Waterfall Profiler (Issue #5)
